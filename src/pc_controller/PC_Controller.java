@@ -46,6 +46,8 @@ public class PC_Controller {
     static final Color COLOR_INFO   = new Color(0x21, 0x96, 0xF3);
     static final Color COLOR_POWER  = new Color(0xC6, 0x28, 0x28);
 
+    static final String MOBILE_APP_URL = "https://github.com/ThorsVinland/RemoteControl-Mobile/releases/latest";
+
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             createAndShowGUI();
@@ -57,6 +59,11 @@ public class PC_Controller {
     //  GUI
     // ============================================================
     static void createAndShowGUI() {
+        UIManager.put("TabbedPane.background", BG_SURFACE);
+        UIManager.put("TabbedPane.foreground", COLOR_TEXT);
+        UIManager.put("TabbedPane.contentAreaColor", BG_MAIN);
+        UIManager.put("TabbedPane.selected", BG_VARIANT);
+
         frame = new JFrame("Remote PC — Server");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.setSize(700, 600);
@@ -221,9 +228,120 @@ public class PC_Controller {
         footerWrapper.add(footer, BorderLayout.CENTER);
         footerWrapper.setBackground(BG_SURFACE);
 
-        frame.add(topSection,    BorderLayout.NORTH);
-        frame.add(logWrapper,    BorderLayout.CENTER);
-        frame.add(footerWrapper, BorderLayout.SOUTH);
+        // Create tabbed pane to separate Server and Settings/About
+        JTabbedPane tabbedPane = new JTabbedPane();
+        tabbedPane.setBackground(BG_MAIN);
+        tabbedPane.setForeground(COLOR_TEXT);
+        tabbedPane.setFocusable(false);
+        tabbedPane.setFont(new Font("Segoe UI", Font.BOLD, 13));
+
+        // Server Tab
+        JPanel serverTab = new JPanel(new BorderLayout());
+        serverTab.setBackground(BG_MAIN);
+        serverTab.add(topSection,    BorderLayout.NORTH);
+        serverTab.add(logWrapper,    BorderLayout.CENTER);
+        serverTab.add(footerWrapper, BorderLayout.SOUTH);
+
+        // Settings / About Tab
+        JPanel aboutTab = new JPanel(new BorderLayout());
+        aboutTab.setBackground(BG_MAIN);
+        aboutTab.setBorder(new EmptyBorder(20, 20, 20, 20));
+
+        JPanel mobileAppPanel = new JPanel(new BorderLayout());
+        mobileAppPanel.setBackground(BG_SURFACE);
+        mobileAppPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
+                new EmptyBorder(16, 20, 16, 20)));
+
+        JLabel mobileAppTitle = new JLabel("Mobile Application");
+        mobileAppTitle.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        mobileAppTitle.setForeground(COLOR_TEXT);
+
+        JLabel mobileAppDesc = new JLabel("Scan the QR code or open the link to download the Android companion app.");
+        mobileAppDesc.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        mobileAppDesc.setForeground(COLOR_SECOND);
+        mobileAppDesc.setBorder(new EmptyBorder(4, 0, 16, 0));
+
+        JPanel mobileAppHeader = new JPanel(new BorderLayout());
+        mobileAppHeader.setBackground(BG_SURFACE);
+        mobileAppHeader.add(mobileAppTitle, BorderLayout.NORTH);
+        mobileAppHeader.add(mobileAppDesc, BorderLayout.CENTER);
+
+        JPanel qrPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 20));
+        qrPanel.setBackground(BG_SURFACE);
+        JLabel qrLabel = new JLabel("Loading QR Code...");
+        qrLabel.setPreferredSize(new Dimension(200, 200));
+        qrLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        qrLabel.setForeground(COLOR_SECOND);
+        qrLabel.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1));
+        qrPanel.add(qrLabel);
+
+        // Async load QR Code using API (no external jar dependency required)
+        new Thread(() -> {
+            try {
+                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=1&data=" + 
+                               java.net.URLEncoder.encode(MOBILE_APP_URL, "UTF-8");
+                java.awt.Image image = javax.imageio.ImageIO.read(new java.net.URL(qrUrl));
+                SwingUtilities.invokeLater(() -> {
+                    qrLabel.setText("");
+                    qrLabel.setIcon(new ImageIcon(image));
+                });
+            } catch (Exception e) {
+                SwingUtilities.invokeLater(() -> {
+                    qrLabel.setText("QR Code unavailable");
+                });
+            }
+        }).start();
+
+        JTextField urlField = new JTextField(MOBILE_APP_URL);
+        urlField.setEditable(false);
+        urlField.setBackground(BG_MAIN);
+        urlField.setForeground(COLOR_TEXT);
+        urlField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        urlField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(COLOR_BORDER),
+                new EmptyBorder(8, 12, 8, 12)));
+        urlField.setCursor(Cursor.getPredefinedCursor(Cursor.TEXT_CURSOR));
+
+        urlField.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                        new java.awt.datatransfer.StringSelection(MOBILE_APP_URL), null);
+                JOptionPane.showMessageDialog(frame, "Download link copied to clipboard", "Copied", JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+
+        JButton downloadBtn = createSmallButton("Download Mobile App", COLOR_INFO);
+        downloadBtn.setForeground(Color.WHITE);
+        downloadBtn.addActionListener(e -> {
+            try {
+                java.awt.Desktop.getDesktop().browse(new java.net.URI(MOBILE_APP_URL));
+            } catch (Exception ex) {
+                log("❌ Failed to open browser: " + ex.getMessage());
+            }
+        });
+
+        JPanel linkPanel = new JPanel(new BorderLayout(12, 0));
+        linkPanel.setBackground(BG_SURFACE);
+        linkPanel.setBorder(new EmptyBorder(12, 0, 0, 0));
+        linkPanel.add(urlField, BorderLayout.CENTER);
+        linkPanel.add(downloadBtn, BorderLayout.EAST);
+
+        mobileAppPanel.add(mobileAppHeader, BorderLayout.NORTH);
+        mobileAppPanel.add(qrPanel, BorderLayout.CENTER);
+        mobileAppPanel.add(linkPanel, BorderLayout.SOUTH);
+
+        JPanel aboutTopSection = new JPanel(new BorderLayout());
+        aboutTopSection.setBackground(BG_MAIN);
+        aboutTopSection.add(mobileAppPanel, BorderLayout.NORTH);
+
+        aboutTab.add(aboutTopSection, BorderLayout.CENTER);
+
+        tabbedPane.addTab("Server Console", serverTab);
+        tabbedPane.addTab("Settings / About", aboutTab);
+
+        frame.add(tabbedPane, BorderLayout.CENTER);
 
         frame.addWindowListener(new WindowAdapter() {
             @Override
