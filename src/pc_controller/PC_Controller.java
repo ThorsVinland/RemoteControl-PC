@@ -35,16 +35,16 @@ public class PC_Controller {
     static JLabel connectionLabel;
     static JPanel connectionDot;
 
-    static final Color BG_MAIN     = new Color(0x12, 0x12, 0x12);
-    static final Color BG_SURFACE  = new Color(0x1E, 0x1E, 0x1E);
-    static final Color BG_VARIANT  = new Color(0x2C, 0x2C, 0x2C);
+    static final Color BG_MAIN = new Color(0x12, 0x12, 0x12);
+    static final Color BG_SURFACE = new Color(0x1E, 0x1E, 0x1E);
+    static final Color BG_VARIANT = new Color(0x2C, 0x2C, 0x2C);
     static final Color COLOR_BORDER = new Color(0x33, 0x33, 0x33);
-    static final Color COLOR_TEXT   = new Color(0xFF, 0xFF, 0xFF);
+    static final Color COLOR_TEXT = new Color(0xFF, 0xFF, 0xFF);
     static final Color COLOR_SECOND = new Color(0xAA, 0xAA, 0xAA);
-    static final Color COLOR_SUCCESS= new Color(0x4C, 0xAF, 0x50);
-    static final Color COLOR_ERROR  = new Color(0xF4, 0x43, 0x36);
-    static final Color COLOR_INFO   = new Color(0x21, 0x96, 0xF3);
-    static final Color COLOR_POWER  = new Color(0xC6, 0x28, 0x28);
+    static final Color COLOR_SUCCESS = new Color(0x4C, 0xAF, 0x50);
+    static final Color COLOR_ERROR = new Color(0xF4, 0x43, 0x36);
+    static final Color COLOR_INFO = new Color(0x21, 0x96, 0xF3);
+    static final Color COLOR_POWER = new Color(0xC6, 0x28, 0x28);
 
     static final String MOBILE_APP_URL = "https://github.com/ThorsVinland/RemoteControl-Mobile/releases/latest";
 
@@ -125,14 +125,14 @@ public class PC_Controller {
 
         try {
             String hostname = InetAddress.getLocalHost().getHostName();
-            String ip       = InetAddress.getLocalHost().getHostAddress();
-            infoPanel.add(createInfoCard("🖥️  PC Name",   hostname, COLOR_INFO));
-            infoPanel.add(createInfoCard("🌐  IP Address", ip,       COLOR_INFO));
-            infoPanel.add(createInfoCard("🔌  Port",       "5000",   COLOR_SUCCESS));
+            String ip = InetAddress.getLocalHost().getHostAddress();
+            infoPanel.add(createInfoCard("🖥️  PC Name", hostname, COLOR_INFO));
+            infoPanel.add(createInfoCard("🌐  IP Address", ip, COLOR_INFO));
+            infoPanel.add(createInfoCard("🔌  Port", "5000", COLOR_SUCCESS));
         } catch (Exception e) {
-            infoPanel.add(createInfoCard("🖥️  PC Name",   "Unknown", COLOR_ERROR));
+            infoPanel.add(createInfoCard("🖥️  PC Name", "Unknown", COLOR_ERROR));
             infoPanel.add(createInfoCard("🌐  IP Address", "Unknown", COLOR_ERROR));
-            infoPanel.add(createInfoCard("🔌  Port",       "5000",   COLOR_SUCCESS));
+            infoPanel.add(createInfoCard("🔌  Port", "5000", COLOR_SUCCESS));
         }
 
         JPanel connPanel = new JPanel(new BorderLayout());
@@ -238,8 +238,8 @@ public class PC_Controller {
         // Server Tab
         JPanel serverTab = new JPanel(new BorderLayout());
         serverTab.setBackground(BG_MAIN);
-        serverTab.add(topSection,    BorderLayout.NORTH);
-        serverTab.add(logWrapper,    BorderLayout.CENTER);
+        serverTab.add(topSection, BorderLayout.NORTH);
+        serverTab.add(logWrapper, BorderLayout.CENTER);
         serverTab.add(footerWrapper, BorderLayout.SOUTH);
 
         // Settings / About Tab
@@ -279,8 +279,8 @@ public class PC_Controller {
         // Async load QR Code using API (no external jar dependency required)
         new Thread(() -> {
             try {
-                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=1&data=" + 
-                               java.net.URLEncoder.encode(MOBILE_APP_URL, "UTF-8");
+                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=1&data="
+                        + java.net.URLEncoder.encode(MOBILE_APP_URL, "UTF-8");
                 java.awt.Image image = javax.imageio.ImageIO.read(new java.net.URL(qrUrl));
                 SwingUtilities.invokeLater(() -> {
                     qrLabel.setText("");
@@ -414,8 +414,8 @@ public class PC_Controller {
         center.add(msgLabel, BorderLayout.CENTER);
 
         root.add(titleLabel, BorderLayout.NORTH);
-        root.add(center,     BorderLayout.CENTER);
-        root.add(btnPanel,   BorderLayout.SOUTH);
+        root.add(center, BorderLayout.CENTER);
+        root.add(btnPanel, BorderLayout.SOUTH);
 
         dialog.add(root);
         dialog.setVisible(true);
@@ -491,8 +491,13 @@ public class PC_Controller {
             connectionDot.setBackground(COLOR_ERROR);
         });
         new Thread(() -> {
-            try { Thread.sleep(300); } catch (Exception ignored) {}
-            if (server != null) server.stop(0);
+            try {
+                Thread.sleep(300);
+            } catch (Exception ignored) {
+            }
+            if (server != null) {
+                server.stop(0);
+            }
             System.exit(0);
         }).start();
     }
@@ -511,7 +516,7 @@ public class PC_Controller {
                     sendResponse(exchange, 405, "Method Not Allowed");
                     return;
                 }
-                String pcName   = InetAddress.getLocalHost().getHostName();
+                String pcName = InetAddress.getLocalHost().getHostName();
                 String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
                 addCorsHeaders(exchange);
                 sendResponse(exchange, 200, "PONG:" + pcName);
@@ -523,20 +528,23 @@ public class PC_Controller {
             server.createContext("/command", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
-                InputStream is  = exchange.getRequestBody();
-                String body     = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-                String command  = extractCommand(body);
-                String ctrlStr  = extractField(body, "isCtrlActive");
+                InputStream is = exchange.getRequestBody();
+                String body = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                String command = extractCommand(body);
+                String ctrlStr = extractField(body, "isCtrlActive");
                 boolean isCtrlActive = "true".equalsIgnoreCase(ctrlStr);
                 String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
 
                 if (command == null || command.isEmpty()) {
-                    sendResponse(exchange, 400, "Missing command"); return;
+                    sendResponse(exchange, 400, "Missing command");
+                    return;
                 }
                 log("⚡ [" + clientIP + "] → " + command + (isCtrlActive ? " (Ctrl ON)" : ""));
                 updateConnection(clientIP);
@@ -560,7 +568,10 @@ public class PC_Controller {
                 sendResponse(exchange, 200, "Server is shutting down...");
                 log("⛔ Kill command from " + clientIP);
                 new Thread(() -> {
-                    try { Thread.sleep(500); } catch (Exception ignored) {}
+                    try {
+                        Thread.sleep(500);
+                    } catch (Exception ignored) {
+                    }
                     stopServer();
                 }).start();
             });
@@ -569,7 +580,8 @@ public class PC_Controller {
             server.createContext("/screenshot", exchange -> {
                 if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
                     addCorsHeaders(exchange);
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     Robot robot = new Robot();
@@ -582,7 +594,8 @@ public class PC_Controller {
                         try {
                             String qStr = query.split("quality=")[1].split("&")[0];
                             quality = Float.parseFloat(qStr) / 100f;
-                        } catch (Exception ignored) {}
+                        } catch (Exception ignored) {
+                        }
                     }
 
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -614,10 +627,12 @@ public class PC_Controller {
             server.createContext("/movemouse", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -625,7 +640,8 @@ public class PC_Controller {
                     String xValue = extractField(body, "x");
                     String yValue = extractField(body, "y");
                     if (xValue == null || yValue == null) {
-                        sendResponse(exchange, 400, "Missing x or y"); return;
+                        sendResponse(exchange, 400, "Missing x or y");
+                        return;
                     }
 
                     double x = Double.parseDouble(xValue);
@@ -654,10 +670,12 @@ public class PC_Controller {
             server.createContext("/clickmouse", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -687,10 +705,12 @@ public class PC_Controller {
             server.createContext("/doubleclick", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -723,17 +743,20 @@ public class PC_Controller {
             server.createContext("/scroll", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
                     String amountValue = extractField(body, "amount");
                     if (amountValue == null) {
-                        sendResponse(exchange, 400, "Missing amount"); return;
+                        sendResponse(exchange, 400, "Missing amount");
+                        return;
                     }
                     int amount = (int) Math.round(Double.parseDouble(amountValue));
                     Robot robot = new Robot();
@@ -751,22 +774,27 @@ public class PC_Controller {
             server.createContext("/typetext", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
                     String text = extractField(body, "text");
                     if (text == null) {
-                        sendResponse(exchange, 400, "Missing text"); return;
+                        sendResponse(exchange, 400, "Missing text");
+                        return;
                     }
                     Robot robot = new Robot();
                     for (char c : text.toCharArray()) {
                         int keyCode = KeyEvent.getExtendedKeyCodeForChar(c);
-                        if (keyCode == KeyEvent.VK_UNDEFINED) continue;
+                        if (keyCode == KeyEvent.VK_UNDEFINED) {
+                            continue;
+                        }
                         robot.keyPress(keyCode);
                         robot.keyRelease(keyCode);
                     }
@@ -783,10 +811,12 @@ public class PC_Controller {
             server.createContext("/presskey", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -794,18 +824,22 @@ public class PC_Controller {
                     String key = extractField(body, "key");
                     String ctrlStr = extractField(body, "isCtrlActive");
                     boolean isCtrlActive = "true".equalsIgnoreCase(ctrlStr);
-                    
+
                     int keyCode = getKeyCode(key);
                     if (keyCode == -1) {
                         sendResponse(exchange, 400, "Unknown key: " + key);
                         return;
                     }
                     Robot robot = new Robot();
-                    if (isCtrlActive) robot.keyPress(KeyEvent.VK_CONTROL);
+                    if (isCtrlActive) {
+                        robot.keyPress(KeyEvent.VK_CONTROL);
+                    }
                     robot.keyPress(keyCode);
                     robot.keyRelease(keyCode);
-                    if (isCtrlActive) robot.keyRelease(KeyEvent.VK_CONTROL);
-                    
+                    if (isCtrlActive) {
+                        robot.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+
                     sendResponse(exchange, 200, "Key pressed: " + key);
                     log("⌨️ [" + clientIP + "] pressKey -> key=" + key + (isCtrlActive ? " + Ctrl" : ""));
                     updateConnection(clientIP);
@@ -819,18 +853,25 @@ public class PC_Controller {
             server.createContext("/listapps", exchange -> {
                 addCorsHeaders(exchange);
                 if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
-                
+
                 StringBuilder jsonBuilder = new StringBuilder();
                 jsonBuilder.append("[");
-                
+
                 class App {
+
                     String id, name, path;
-                    App(String i, String n, String p) { id=i; name=n; path=p; }
+
+                    App(String i, String n, String p) {
+                        id = i;
+                        name = n;
+                        path = p;
+                    }
                 }
-                
+
                 App[] appsToCheck = {
                     new App("chrome", "Google Chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"),
                     new App("chrome_x86", "Google Chrome", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"),
@@ -842,12 +883,14 @@ public class PC_Controller {
                     new App("vlc", "VLC Media Player", "C:\\Program Files\\VideoLAN\\VLC\\vlc.exe"),
                     new App("cmd", "Command Prompt", "C:\\Windows\\System32\\cmd.exe")
                 };
-                
+
                 boolean first = true;
                 java.util.Set<String> addedNames = new java.util.HashSet<>();
-                
+
                 for (App app : appsToCheck) {
-                    if (addedNames.contains(app.name)) continue;
+                    if (addedNames.contains(app.name)) {
+                        continue;
+                    }
                     java.io.File file = new java.io.File(app.path);
                     if (file.exists()) {
                         String iconBase64 = null;
@@ -855,7 +898,7 @@ public class PC_Controller {
                             javax.swing.Icon icon = javax.swing.filechooser.FileSystemView.getFileSystemView().getSystemIcon(file);
                             if (icon != null) {
                                 java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
-                                    icon.getIconWidth(), icon.getIconHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                                        icon.getIconWidth(), icon.getIconHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
                                 java.awt.Graphics2D g = image.createGraphics();
                                 icon.paintIcon(null, g, 0, 0);
                                 g.dispose();
@@ -863,15 +906,16 @@ public class PC_Controller {
                                 javax.imageio.ImageIO.write(image, "png", baos);
                                 iconBase64 = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(baos.toByteArray());
                             }
-                        } catch (Exception e) {}
-                        
+                        } catch (Exception e) {
+                        }
+
                         if (!first) {
                             jsonBuilder.append(",");
                         }
                         first = false;
                         jsonBuilder.append("{\"id\":\"").append(app.id)
-                                   .append("\",\"name\":\"").append(app.name)
-                                   .append("\",\"iconUrl\":");
+                                .append("\",\"name\":\"").append(app.name)
+                                .append("\",\"iconUrl\":");
                         if (iconBase64 != null) {
                             jsonBuilder.append("\"").append(iconBase64).append("\"}");
                         } else {
@@ -881,7 +925,7 @@ public class PC_Controller {
                     }
                 }
                 jsonBuilder.append("]");
-                
+
                 sendResponse(exchange, 200, jsonBuilder.toString());
                 log("📦 [" + clientIP + "] requested apps list.");
                 updateConnection(clientIP);
@@ -903,38 +947,44 @@ public class PC_Controller {
             server.createContext("/shortcut", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
-                    
+
                     // Simple JSON array extraction for "keys": ["ctrl", "win", "right"]
                     int startIdx = body.indexOf("\"keys\"");
                     if (startIdx == -1) {
-                        sendResponse(exchange, 400, "Missing keys array"); return;
+                        sendResponse(exchange, 400, "Missing keys array");
+                        return;
                     }
                     startIdx = body.indexOf("[", startIdx);
                     int endIdx = body.indexOf("]", startIdx);
                     if (startIdx == -1 || endIdx == -1) {
-                        sendResponse(exchange, 400, "Invalid keys array format"); return;
+                        sendResponse(exchange, 400, "Invalid keys array format");
+                        return;
                     }
-                    
+
                     String keysArrayStr = body.substring(startIdx + 1, endIdx);
                     String[] parts = keysArrayStr.split(",");
                     java.util.List<Integer> keyCodes = new java.util.ArrayList<>();
-                    
+
                     for (String p : parts) {
                         p = p.trim().replace("\"", "");
                         if (!p.isEmpty()) {
                             int code = getKeyCode(p);
-                            if (code != -1) keyCodes.add(code);
+                            if (code != -1) {
+                                keyCodes.add(code);
+                            }
                         }
                     }
-                    
+
                     Robot robot = new Robot();
                     for (int code : keyCodes) {
                         robot.keyPress(code);
@@ -942,7 +992,7 @@ public class PC_Controller {
                     for (int i = keyCodes.size() - 1; i >= 0; i--) {
                         robot.keyRelease(keyCodes.get(i));
                     }
-                    
+
                     sendResponse(exchange, 200, "Shortcut executed.");
                     log("⌨️ [" + clientIP + "] shortcut -> " + keysArrayStr);
                     updateConnection(clientIP);
@@ -956,22 +1006,24 @@ public class PC_Controller {
             server.createContext("/mouse", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
-                    String body   = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     String action = extractField(body, "action");
-                    Robot  robot  = new Robot();
+                    Robot robot = new Robot();
                     Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
 
                     switch (action != null ? action : "") {
                         case "move": {
                             double px = Double.parseDouble(extractField(body, "x"));
                             double py = Double.parseDouble(extractField(body, "y"));
-                            robot.mouseMove((int)(px * screenSize.width), (int)(py * screenSize.height));
+                            robot.mouseMove((int) (px * screenSize.width), (int) (py * screenSize.height));
                             sendResponse(exchange, 200, "Mouse moved.");
                             break;
                         }
@@ -1020,15 +1072,17 @@ public class PC_Controller {
             server.createContext("/keyboard", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
-                    String body   = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     String action = extractField(body, "action");
-                    Robot  robot  = new Robot();
+                    Robot robot = new Robot();
 
                     switch (action != null ? action : "") {
                         case "type": {
@@ -1044,8 +1098,8 @@ public class PC_Controller {
                             break;
                         }
                         case "key": {
-                            String key     = extractField(body, "key");
-                            int    keyCode = getKeyCode(key);
+                            String key = extractField(body, "key");
+                            int keyCode = getKeyCode(key);
                             if (keyCode != -1) {
                                 robot.keyPress(keyCode);
                                 robot.keyRelease(keyCode);
@@ -1069,7 +1123,8 @@ public class PC_Controller {
             server.createContext("/screensize", exchange -> {
                 addCorsHeaders(exchange);
                 if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 Dimension size = Toolkit.getDefaultToolkit().getScreenSize();
                 String json = "{\"width\":" + size.width + ",\"height\":" + size.height + "}";
@@ -1081,16 +1136,19 @@ public class PC_Controller {
             server.createContext("/macaddress", exchange -> {
                 addCorsHeaders(exchange);
                 if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     InetAddress localHost = InetAddress.getLocalHost();
-                    NetworkInterface ni   = NetworkInterface.getByInetAddress(localHost);
+                    NetworkInterface ni = NetworkInterface.getByInetAddress(localHost);
                     byte[] mac = ni.getHardwareAddress();
                     StringBuilder sb = new StringBuilder();
                     for (int i = 0; i < mac.length; i++) {
                         sb.append(String.format("%02X", mac[i]));
-                        if (i < mac.length - 1) sb.append(":");
+                        if (i < mac.length - 1) {
+                            sb.append(":");
+                        }
                     }
                     sendResponse(exchange, 200, sb.toString());
                     log("📡 MAC Address sent: " + sb);
@@ -1104,25 +1162,33 @@ public class PC_Controller {
             server.createContext("/wakeup", exchange -> {
                 addCorsHeaders(exchange);
                 if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                    sendResponse(exchange, 204, ""); return;
+                    sendResponse(exchange, 204, "");
+                    return;
                 }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
-                    sendResponse(exchange, 405, "Method Not Allowed"); return;
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
                 }
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                    String mac  = extractField(body, "mac");
+                    String mac = extractField(body, "mac");
                     if (mac == null || mac.isEmpty()) {
-                        sendResponse(exchange, 400, "Missing mac address"); return;
+                        sendResponse(exchange, 400, "Missing mac address");
+                        return;
                     }
                     String cleanMac = mac.replace(":", "").replace("-", "");
                     byte[] macBytes = new byte[6];
-                    for (int i = 0; i < 6; i++)
+                    for (int i = 0; i < 6; i++) {
                         macBytes[i] = (byte) Integer.parseInt(cleanMac.substring(i * 2, i * 2 + 2), 16);
+                    }
 
                     byte[] packet = new byte[102];
-                    for (int i = 0; i < 6; i++) packet[i] = (byte) 0xFF;
-                    for (int i = 1; i <= 16; i++) System.arraycopy(macBytes, 0, packet, i * 6, 6);
+                    for (int i = 0; i < 6; i++) {
+                        packet[i] = (byte) 0xFF;
+                    }
+                    for (int i = 1; i <= 16; i++) {
+                        System.arraycopy(macBytes, 0, packet, i * 6, 6);
+                    }
 
                     java.net.DatagramSocket ds = new java.net.DatagramSocket();
                     ds.setBroadcast(true);
@@ -1153,9 +1219,9 @@ public class PC_Controller {
                 String boundary = "frame";
                 exchange.getResponseHeaders().add("Content-Type",
                         "multipart/x-mixed-replace; boundary=" + boundary);
-                exchange.getResponseHeaders().add("Cache-Control",   "no-cache");
-                exchange.getResponseHeaders().add("Connection",      "keep-alive");
-                exchange.getResponseHeaders().add("Access-Control-Allow-Origin",  "*");
+                exchange.getResponseHeaders().add("Cache-Control", "no-cache");
+                exchange.getResponseHeaders().add("Connection", "keep-alive");
+                exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
                 exchange.getResponseHeaders().add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
                 exchange.getResponseHeaders().add("Access-Control-Allow-Headers", "Content-Type");
                 exchange.sendResponseHeaders(200, 0);
@@ -1168,19 +1234,23 @@ public class PC_Controller {
                     try {
                         String qStr = query.split("quality=")[1].split("&")[0];
                         quality = Float.parseFloat(qStr) / 100f;
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
                 }
 
                 final float finalQuality = quality;
-                final int streamWidth    = 1280;
-                final int streamHeight   = 720;
+                final int streamWidth = 1280;
+                final int streamHeight = 720;
 
                 Robot streamRobot;
                 try {
                     streamRobot = new Robot();
                 } catch (AWTException e) {
                     log("❌ Cannot create Robot: " + e.getMessage());
-                    try { os.close(); } catch (Exception ignored) {}
+                    try {
+                        os.close();
+                    } catch (Exception ignored) {
+                    }
                     return;
                 }
 
@@ -1218,10 +1288,10 @@ public class PC_Controller {
 
                         byte[] imageBytes = baos.toByteArray();
 
-                        String frameHeader =
-                            "--" + boundary + "\r\n" +
-                            "Content-Type: image/jpeg\r\n" +
-                            "Content-Length: " + imageBytes.length + "\r\n\r\n";
+                        String frameHeader
+                                = "--" + boundary + "\r\n"
+                                + "Content-Type: image/jpeg\r\n"
+                                + "Content-Length: " + imageBytes.length + "\r\n\r\n";
 
                         os.write(frameHeader.getBytes(StandardCharsets.UTF_8));
                         os.write(imageBytes);
@@ -1230,14 +1300,168 @@ public class PC_Controller {
 
                         long frameTime = System.currentTimeMillis() - frameStart;
                         long sleep = (1000 / 20) - frameTime;
-                        if (sleep > 0) Thread.sleep(sleep);
+                        if (sleep > 0) {
+                            Thread.sleep(sleep);
+                        }
                     }
                 } catch (Exception e) {
                     log("📺 Stream ended for " + clientIP + " (" + e.getMessage() + ")");
                 } finally {
                     g2d.dispose();
                     writer.dispose();
-                    try { os.close(); } catch (Exception ignored) {}
+                    try {
+                        os.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+
+            // GET /clipboard/get
+            server.createContext("/clipboard/get", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
+                if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                try {
+                    String clipboardText = "";
+                    java.awt.datatransfer.Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+                    if (clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)) {
+                        clipboardText = (String) clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+                    }
+                    sendResponse(exchange, 200, clipboardText);
+                } catch (Exception e) {
+                    log("❌ Clipboard get error: " + e.getMessage());
+                    sendResponse(exchange, 500, "Clipboard error: " + e.getMessage());
+                }
+            });
+
+            // POST /clipboard/set
+            server.createContext("/clipboard/set", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
+                if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                try {
+                    String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    String text = body;
+                    
+                    // Fallback for old JSON payload
+                    if (body.trim().startsWith("{") && body.contains("\"text\"")) {
+                        text = extractField(body, "text");
+                        if (text == null) text = body;
+                    }
+                    
+                    java.awt.datatransfer.StringSelection selection = new java.awt.datatransfer.StringSelection(text);
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, null);
+                    sendResponse(exchange, 200, "Clipboard updated");
+                } catch (Exception e) {
+                    log("❌ Clipboard set error: " + e.getMessage());
+                    sendResponse(exchange, 500, "Clipboard set error: " + e.getMessage());
+                }
+            });
+
+            // GET /clipboard/get-image
+            server.createContext("/clipboard/get-image", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
+                if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                try {
+                    java.awt.datatransfer.Clipboard clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+                    String jsonResponse;
+
+                    if (clipboard.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.imageFlavor)) {
+                        java.awt.Image img = (java.awt.Image) clipboard.getData(java.awt.datatransfer.DataFlavor.imageFlavor);
+
+                        BufferedImage bufferedImage = new BufferedImage(
+                                img.getWidth(null), img.getHeight(null), BufferedImage.TYPE_INT_ARGB);
+                        Graphics2D g2d = bufferedImage.createGraphics();
+                        g2d.drawImage(img, 0, 0, null);
+                        g2d.dispose();
+
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        ImageIO.write(bufferedImage, "png", baos);
+                        String base64 = java.util.Base64.getEncoder().encodeToString(baos.toByteArray());
+
+                        jsonResponse = "{\"image\":\"" + base64 + "\"}";
+                        log("📋 Clipboard image sent (" + baos.size() / 1024 + " KB)");
+                    } else {
+                        jsonResponse = "{\"image\":null}";
+                    }
+
+                    exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                    sendResponse(exchange, 200, jsonResponse);
+                } catch (Exception e) {
+                    log("❌ Clipboard get-image error: " + e.getMessage());
+                    exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                    sendResponse(exchange, 200, "{\"image\":null}");
+                }
+            });
+
+            // POST /clipboard/set-image
+            server.createContext("/clipboard/set-image", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
+                if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                try {
+                    String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    String base64Image = body;
+                    
+                    // Fallback to JSON if old client is used
+                    if (body.trim().startsWith("{")) {
+                        base64Image = extractField(body, "image");
+                    }
+                    
+                    if (base64Image == null || base64Image.trim().isEmpty()) {
+                        sendResponse(exchange, 400, "Missing image data");
+                        return;
+                    }
+
+                    byte[] imageBytes = java.util.Base64.getDecoder().decode(base64Image.trim());
+                    BufferedImage originalImage = ImageIO.read(new java.io.ByteArrayInputStream(imageBytes));
+
+                    if (originalImage == null) {
+                        sendResponse(exchange, 400, "Invalid image data format");
+                        return;
+                    }
+
+                    // Convert to standard RGB to ensure Windows Clipboard accepts it properly
+                    // ImageIO often returns types that Windows Clipboard fails to parse silently
+                    BufferedImage bufferedImage = new BufferedImage(
+                            originalImage.getWidth(), originalImage.getHeight(), BufferedImage.TYPE_INT_RGB);
+                    Graphics2D g2d = bufferedImage.createGraphics();
+                    g2d.drawImage(originalImage, 0, 0, null);
+                    g2d.dispose();
+
+                    TransferableImage transferableImage = new TransferableImage(bufferedImage);
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(transferableImage, null);
+
+                    sendResponse(exchange, 200, "Clipboard image updated");
+                    log("📋 Clipboard image received (" + imageBytes.length / 1024 + " KB)");
+                } catch (Exception e) {
+                    log("❌ Clipboard set-image error: " + e.getMessage());
+                    sendResponse(exchange, 500, "Clipboard set-image error: " + e.getMessage());
                 }
             });
 
@@ -1245,7 +1469,7 @@ public class PC_Controller {
             server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
             server.start();
 
-            String ip   = InetAddress.getLocalHost().getHostAddress();
+            String ip = InetAddress.getLocalHost().getHostAddress();
             String name = InetAddress.getLocalHost().getHostName();
             log("✅ Server started successfully.");
             log("🖥️  PC Name : " + name);
@@ -1269,11 +1493,21 @@ public class PC_Controller {
     private static String handleCommand(String command, boolean isCtrlActive) {
         try {
             switch (command) {
-                case "poweroff":   Runtime.getRuntime().exec("shutdown /s /t 0");              return "PC is shutting down...";
-                case "restart":    Runtime.getRuntime().exec("shutdown /r /t 0");              return "PC is restarting...";
-                case "hibernate":  Runtime.getRuntime().exec("shutdown /h");                   return "PC is hibernating...";
-                case "lock":       Runtime.getRuntime().exec("rundll32 user32.dll,LockWorkStation"); return "PC is locked.";
-                case "notepad":    Runtime.getRuntime().exec("notepad");                       return "Notepad opened.";
+                case "poweroff":
+                    Runtime.getRuntime().exec("shutdown /s /t 0");
+                    return "PC is shutting down...";
+                case "restart":
+                    Runtime.getRuntime().exec("shutdown /r /t 0");
+                    return "PC is restarting...";
+                case "hibernate":
+                    Runtime.getRuntime().exec("shutdown /h");
+                    return "PC is hibernating...";
+                case "lock":
+                    Runtime.getRuntime().exec("rundll32 user32.dll,LockWorkStation");
+                    return "PC is locked.";
+                case "notepad":
+                    Runtime.getRuntime().exec("notepad");
+                    return "Notepad opened.";
                 case "notepadpp":
                     try {
                         Runtime.getRuntime().exec("C:\\Program Files\\Notepad++\\notepad++.exe");
@@ -1282,40 +1516,136 @@ public class PC_Controller {
                         try {
                             Runtime.getRuntime().exec("C:\\Program Files (x86)\\Notepad++\\notepad++.exe");
                             return "Notepad++ opened.";
-                        } catch (Exception ignored) { return "Notepad++ not found."; }
+                        } catch (Exception ignored) {
+                            return "Notepad++ not found.";
+                        }
                     }
-                case "calculator": Runtime.getRuntime().exec("calc");                          return "Calculator opened.";
-                case "chrome":     Runtime.getRuntime().exec("cmd /c start chrome");           return "Chrome opened.";
-                case "msedge":     Runtime.getRuntime().exec("cmd /c start msedge");           return "Edge opened.";
-                case "explorer":   Runtime.getRuntime().exec("explorer");                      return "Explorer opened.";
-                case "spotify":    Runtime.getRuntime().exec("cmd /c start spotify");          return "Spotify opened.";
+                case "calculator":
+                    Runtime.getRuntime().exec("calc");
+                    return "Calculator opened.";
+                case "chrome":
+                    Runtime.getRuntime().exec("cmd /c start chrome");
+                    return "Chrome opened.";
+                case "msedge":
+                    Runtime.getRuntime().exec("cmd /c start msedge");
+                    return "Edge opened.";
+                case "explorer":
+                    Runtime.getRuntime().exec("explorer");
+                    return "Explorer opened.";
+                case "spotify":
+                    Runtime.getRuntime().exec("cmd /c start spotify");
+                    return "Spotify opened.";
                 case "volumeup":
-                    Runtime.getRuntime().exec(new String[]{"powershell","-c","(New-Object -ComObject WScript.Shell).SendKeys([char]175)"});
+                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]175)"});
                     return "Volume increased.";
                 case "volumedown":
-                    Runtime.getRuntime().exec(new String[]{"powershell","-c","(New-Object -ComObject WScript.Shell).SendKeys([char]174)"});
+                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]174)"});
                     return "Volume decreased.";
                 case "mute":
-                    Runtime.getRuntime().exec(new String[]{"powershell","-c","(New-Object -ComObject WScript.Shell).SendKeys([char]173)"});
+                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]173)"});
                     return "Volume muted/unmuted.";
                 case "playpause":
                     isPlaying = !isPlaying;
-                    Runtime.getRuntime().exec(new String[]{"powershell","-c","(New-Object -ComObject WScript.Shell).SendKeys([char]179)"});
+                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]179)"});
                     return "Play/Pause toggled.";
                 case "next":
-                    Runtime.getRuntime().exec(new String[]{"powershell","-c","(New-Object -ComObject WScript.Shell).SendKeys([char]176)"});
+                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]176)"});
                     return "Next track.";
                 case "previous":
-                    Runtime.getRuntime().exec(new String[]{"powershell","-c","(New-Object -ComObject WScript.Shell).SendKeys([char]177)"});
+                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]177)"});
                     return "Previous track.";
-                case "arrowup":    { Robot r=new Robot(); if(isCtrlActive) r.keyPress(KeyEvent.VK_CONTROL); r.keyPress(KeyEvent.VK_UP);     r.keyRelease(KeyEvent.VK_UP);     if(isCtrlActive) r.keyRelease(KeyEvent.VK_CONTROL); return "Arrow Up pressed.";    }
-                case "arrowdown":  { Robot r=new Robot(); if(isCtrlActive) r.keyPress(KeyEvent.VK_CONTROL); r.keyPress(KeyEvent.VK_DOWN);   r.keyRelease(KeyEvent.VK_DOWN);   if(isCtrlActive) r.keyRelease(KeyEvent.VK_CONTROL); return "Arrow Down pressed.";  }
-                case "arrowleft":  { Robot r=new Robot(); if(isCtrlActive) r.keyPress(KeyEvent.VK_CONTROL); r.keyPress(KeyEvent.VK_LEFT);   r.keyRelease(KeyEvent.VK_LEFT);   if(isCtrlActive) r.keyRelease(KeyEvent.VK_CONTROL); return "Arrow Left pressed.";  }
-                case "arrowright": { Robot r=new Robot(); if(isCtrlActive) r.keyPress(KeyEvent.VK_CONTROL); r.keyPress(KeyEvent.VK_RIGHT);  r.keyRelease(KeyEvent.VK_RIGHT);  if(isCtrlActive) r.keyRelease(KeyEvent.VK_CONTROL); return "Arrow Right pressed."; }
-                case "enter":      { Robot r=new Robot(); if(isCtrlActive) r.keyPress(KeyEvent.VK_CONTROL); r.keyPress(KeyEvent.VK_ENTER);  r.keyRelease(KeyEvent.VK_ENTER);  if(isCtrlActive) r.keyRelease(KeyEvent.VK_CONTROL); return "Enter pressed.";       }
-                case "escape":     { Robot r=new Robot(); if(isCtrlActive) r.keyPress(KeyEvent.VK_CONTROL); r.keyPress(KeyEvent.VK_ESCAPE); r.keyRelease(KeyEvent.VK_ESCAPE); if(isCtrlActive) r.keyRelease(KeyEvent.VK_CONTROL); return "Escape pressed.";      }
-                case "space":      { Robot r=new Robot(); if(isCtrlActive) r.keyPress(KeyEvent.VK_CONTROL); r.keyPress(KeyEvent.VK_SPACE);  r.keyRelease(KeyEvent.VK_SPACE);  if(isCtrlActive) r.keyRelease(KeyEvent.VK_CONTROL); return "Space pressed.";       }
-                default: return "Unknown command: " + command;
+                case "arrowup": {
+                    Robot r = new Robot();
+                    if (isCtrlActive) {
+                        r.keyPress(KeyEvent.VK_CONTROL);
+                    }
+                    r.keyPress(KeyEvent.VK_UP);
+                    r.keyRelease(KeyEvent.VK_UP);
+                    if (isCtrlActive) {
+                        r.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+                    return "Arrow Up pressed.";
+                }
+                case "arrowdown": {
+                    Robot r = new Robot();
+                    if (isCtrlActive) {
+                        r.keyPress(KeyEvent.VK_CONTROL);
+                    }
+                    r.keyPress(KeyEvent.VK_DOWN);
+                    r.keyRelease(KeyEvent.VK_DOWN);
+                    if (isCtrlActive) {
+                        r.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+                    return "Arrow Down pressed.";
+                }
+                case "arrowleft": {
+                    Robot r = new Robot();
+                    if (isCtrlActive) {
+                        r.keyPress(KeyEvent.VK_CONTROL);
+                    }
+                    r.keyPress(KeyEvent.VK_LEFT);
+                    r.keyRelease(KeyEvent.VK_LEFT);
+                    if (isCtrlActive) {
+                        r.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+                    return "Arrow Left pressed.";
+                }
+                case "arrowright": {
+                    Robot r = new Robot();
+                    if (isCtrlActive) {
+                        r.keyPress(KeyEvent.VK_CONTROL);
+                    }
+                    r.keyPress(KeyEvent.VK_RIGHT);
+                    r.keyRelease(KeyEvent.VK_RIGHT);
+                    if (isCtrlActive) {
+                        r.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+                    return "Arrow Right pressed.";
+                }
+                case "enter": {
+                    Robot r = new Robot();
+                    if (isCtrlActive) {
+                        r.keyPress(KeyEvent.VK_CONTROL);
+                    }
+                    r.keyPress(KeyEvent.VK_ENTER);
+                    r.keyRelease(KeyEvent.VK_ENTER);
+                    if (isCtrlActive) {
+                        r.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+                    return "Enter pressed.";
+                }
+                case "escape": {
+                    Robot r = new Robot();
+                    if (isCtrlActive) {
+                        r.keyPress(KeyEvent.VK_CONTROL);
+                    }
+                    r.keyPress(KeyEvent.VK_ESCAPE);
+                    r.keyRelease(KeyEvent.VK_ESCAPE);
+                    if (isCtrlActive) {
+                        r.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+                    return "Escape pressed.";
+                }
+                case "space": {
+                    Robot r = new Robot();
+                    if (isCtrlActive) {
+                        r.keyPress(KeyEvent.VK_CONTROL);
+                    }
+                    r.keyPress(KeyEvent.VK_SPACE);
+                    r.keyRelease(KeyEvent.VK_SPACE);
+                    if (isCtrlActive) {
+                        r.keyRelease(KeyEvent.VK_CONTROL);
+                    }
+                    return "Space pressed.";
+                }
+                case "ctrl": {
+                    Robot r = new Robot();
+                    r.keyPress(KeyEvent.VK_CONTROL);
+                    r.keyRelease(KeyEvent.VK_CONTROL);
+                    return "Ctrl pressed.";
+                }
+                default:
+                    return "Unknown command: " + command;
             }
         } catch (Exception e) {
             return "Error: " + e.getMessage();
@@ -1331,61 +1661,102 @@ public class PC_Controller {
 
     private static String extractField(String json, String fieldName) {
         try {
-            String key      = "\"" + fieldName + "\"";
-            int    keyIndex = json.indexOf(key);
-            if (keyIndex == -1) return null;
-            int colonIndex  = json.indexOf(":", keyIndex);
-            if (colonIndex == -1) return null;
-            int nextChar    = colonIndex + 1;
-            while (nextChar < json.length() && json.charAt(nextChar) == ' ') nextChar++;
+            String key = "\"" + fieldName + "\"";
+            int keyIndex = json.indexOf(key);
+            if (keyIndex == -1) {
+                return null;
+            }
+            int colonIndex = json.indexOf(":", keyIndex);
+            if (colonIndex == -1) {
+                return null;
+            }
+            int nextChar = colonIndex + 1;
+            while (nextChar < json.length() && json.charAt(nextChar) == ' ') {
+                nextChar++;
+            }
             if (json.charAt(nextChar) == '"') {
                 int second = json.indexOf("\"", nextChar + 1);
-                if (second == -1) return null;
+                if (second == -1) {
+                    return null;
+                }
                 return json.substring(nextChar + 1, second).trim();
             } else {
                 int end = nextChar;
-                while (end < json.length() &&
-                    (Character.isDigit(json.charAt(end)) || json.charAt(end) == '.' || json.charAt(end) == '-'))
+                while (end < json.length()
+                        && (Character.isDigit(json.charAt(end)) || json.charAt(end) == '.' || json.charAt(end) == '-')) {
                     end++;
+                }
                 return json.substring(nextChar, end).trim();
             }
-        } catch (Exception e) { return null; }
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static int getKeyCode(String key) {
-        if (key == null || key.isEmpty()) return -1;
+        if (key == null || key.isEmpty()) {
+            return -1;
+        }
         switch (key.toLowerCase()) {
-            case "backspace": return KeyEvent.VK_BACK_SPACE;
-            case "delete":    return KeyEvent.VK_DELETE;
-            case "enter":     return KeyEvent.VK_ENTER;
+            case "backspace":
+                return KeyEvent.VK_BACK_SPACE;
+            case "delete":
+                return KeyEvent.VK_DELETE;
+            case "enter":
+                return KeyEvent.VK_ENTER;
             case "escape":
-            case "esc":       return KeyEvent.VK_ESCAPE;
-            case "tab":       return KeyEvent.VK_TAB;
-            case "space":     return KeyEvent.VK_SPACE;
-            case "up":        return KeyEvent.VK_UP;
-            case "down":      return KeyEvent.VK_DOWN;
-            case "left":      return KeyEvent.VK_LEFT;
-            case "right":     return KeyEvent.VK_RIGHT;
-            case "home":      return KeyEvent.VK_HOME;
-            case "end":       return KeyEvent.VK_END;
+            case "esc":
+                return KeyEvent.VK_ESCAPE;
+            case "tab":
+                return KeyEvent.VK_TAB;
+            case "space":
+                return KeyEvent.VK_SPACE;
+            case "up":
+                return KeyEvent.VK_UP;
+            case "down":
+                return KeyEvent.VK_DOWN;
+            case "left":
+                return KeyEvent.VK_LEFT;
+            case "right":
+                return KeyEvent.VK_RIGHT;
+            case "home":
+                return KeyEvent.VK_HOME;
+            case "end":
+                return KeyEvent.VK_END;
             case "ctrl":
-            case "control":   return KeyEvent.VK_CONTROL;
-            case "alt":       return KeyEvent.VK_ALT;
-            case "shift":     return KeyEvent.VK_SHIFT;
+            case "control":
+                return KeyEvent.VK_CONTROL;
+            case "alt":
+                return KeyEvent.VK_ALT;
+            case "shift":
+                return KeyEvent.VK_SHIFT;
             case "win":
-            case "windows":   return KeyEvent.VK_WINDOWS;
-            case "f1":        return KeyEvent.VK_F1;
-            case "f2":        return KeyEvent.VK_F2;
-            case "f3":        return KeyEvent.VK_F3;
-            case "f4":        return KeyEvent.VK_F4;
-            case "f5":        return KeyEvent.VK_F5;
-            case "f6":        return KeyEvent.VK_F6;
-            case "f7":        return KeyEvent.VK_F7;
-            case "f8":        return KeyEvent.VK_F8;
-            case "f9":        return KeyEvent.VK_F9;
-            case "f10":       return KeyEvent.VK_F10;
-            case "f11":       return KeyEvent.VK_F11;
-            case "f12":       return KeyEvent.VK_F12;
+            case "windows":
+                return KeyEvent.VK_WINDOWS;
+            case "f1":
+                return KeyEvent.VK_F1;
+            case "f2":
+                return KeyEvent.VK_F2;
+            case "f3":
+                return KeyEvent.VK_F3;
+            case "f4":
+                return KeyEvent.VK_F4;
+            case "f5":
+                return KeyEvent.VK_F5;
+            case "f6":
+                return KeyEvent.VK_F6;
+            case "f7":
+                return KeyEvent.VK_F7;
+            case "f8":
+                return KeyEvent.VK_F8;
+            case "f9":
+                return KeyEvent.VK_F9;
+            case "f10":
+                return KeyEvent.VK_F10;
+            case "f11":
+                return KeyEvent.VK_F11;
+            case "f12":
+                return KeyEvent.VK_F12;
             default:
                 if (key.length() == 1) {
                     return KeyEvent.getExtendedKeyCodeForChar(key.toUpperCase().charAt(0));
@@ -1403,7 +1774,7 @@ public class PC_Controller {
     }
 
     private static void addCorsHeaders(HttpExchange exchange) {
-        exchange.getResponseHeaders().add("Access-Control-Allow-Origin",  "*");
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         exchange.getResponseHeaders().add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         exchange.getResponseHeaders().add("Access-Control-Allow-Headers", "Content-Type");
         exchange.getResponseHeaders().add("Content-Type", "text/plain; charset=utf-8");
