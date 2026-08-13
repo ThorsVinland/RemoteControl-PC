@@ -60,6 +60,13 @@ public class PC_Controller {
     static final int CONNECTED_TIMEOUT_MS = 15000; // 15 seconds timeout
 
     public static void main(String[] args) {
+        // Setup modern FlatLaf dark theme
+        try {
+            com.formdev.flatlaf.FlatDarkLaf.setup();
+        } catch(Exception e) {
+            e.printStackTrace();
+        }
+
         // Cache Hostname
         try {
             cachedHostName = InetAddress.getLocalHost().getHostName();
