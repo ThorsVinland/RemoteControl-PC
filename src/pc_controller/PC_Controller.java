@@ -25,9 +25,11 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
 public class PC_Controller {
+    private static java.util.Queue<String> pendingCommands = new java.util.LinkedList<>();
 
     static HttpServer server;
     static boolean isPlaying = false;
+    static String currentConnectionCode = String.format(java.util.Locale.US, "%06d", new java.util.Random().nextInt(1000000));
 
     static JFrame frame;
     static JTextArea logArea;
@@ -48,7 +50,23 @@ public class PC_Controller {
 
     static final String MOBILE_APP_URL = "https://github.com/ThorsVinland/RemoteControl-Mobile/releases/latest";
 
+    private static String cachedIp = getLocalIpAddress();
+    static String cachedHostName = "Unknown-PC";
+
+    // Connection tracking
+    static String connectedClientIP = null;
+    static long lastActivityTime = 0;
+
+    static final int CONNECTED_TIMEOUT_MS = 15000; // 15 seconds timeout
+
     public static void main(String[] args) {
+        // Cache Hostname
+        try {
+            cachedHostName = InetAddress.getLocalHost().getHostName();
+        } catch (Exception e) {
+            // fallback
+        }
+
         SwingUtilities.invokeLater(() -> {
             createAndShowGUI();
             startServer();
@@ -125,13 +143,13 @@ public class PC_Controller {
 
         try {
             String hostname = InetAddress.getLocalHost().getHostName();
-            String ip = InetAddress.getLocalHost().getHostAddress();
+            String ip = cachedIp;
             infoPanel.add(createInfoCard("🖥️  PC Name", hostname, COLOR_INFO));
             infoPanel.add(createInfoCard("🌐  IP Address", ip, COLOR_INFO));
             infoPanel.add(createInfoCard("🔌  Port", "5000", COLOR_SUCCESS));
         } catch (Exception e) {
             infoPanel.add(createInfoCard("🖥️  PC Name", "Unknown", COLOR_ERROR));
-            infoPanel.add(createInfoCard("🌐  IP Address", "Unknown", COLOR_ERROR));
+            infoPanel.add(createInfoCard("🌐  IP Address", cachedIp, COLOR_ERROR));
             infoPanel.add(createInfoCard("🔌  Port", "5000", COLOR_SUCCESS));
         }
 
@@ -242,6 +260,82 @@ public class PC_Controller {
         serverTab.add(logWrapper, BorderLayout.CENTER);
         serverTab.add(footerWrapper, BorderLayout.SOUTH);
 
+        // Pairing Tab
+        JPanel pairingTab = new JPanel(new BorderLayout());
+        pairingTab.setBackground(BG_MAIN);
+        pairingTab.setBorder(new EmptyBorder(20, 20, 20, 20));
+
+        JPanel pairingPanel = new JPanel(new BorderLayout());
+        pairingPanel.setBackground(BG_SURFACE);
+        pairingPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
+                new EmptyBorder(16, 20, 16, 20)));
+
+        JLabel pairingTitle = new JLabel("Connect Mobile Phone");
+        pairingTitle.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        pairingTitle.setForeground(COLOR_TEXT);
+
+        JLabel pairingDesc = new JLabel("Scan this QR code from the mobile app to pair with this PC.");
+        pairingDesc.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        pairingDesc.setForeground(COLOR_SECOND);
+        pairingDesc.setBorder(new EmptyBorder(4, 0, 16, 0));
+
+        JPanel pairingHeader = new JPanel(new BorderLayout());
+        pairingHeader.setBackground(BG_SURFACE);
+        pairingHeader.add(pairingTitle, BorderLayout.NORTH);
+        pairingHeader.add(pairingDesc, BorderLayout.CENTER);
+
+        JPanel pairingQrPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 20));
+        pairingQrPanel.setBackground(BG_SURFACE);
+        JLabel pairingQrLabel = new JLabel("Loading QR Code...");
+        pairingQrLabel.setPreferredSize(new Dimension(200, 200));
+        pairingQrLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        pairingQrLabel.setForeground(COLOR_SECOND);
+        pairingQrLabel.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1));
+        pairingQrPanel.add(pairingQrLabel);
+
+        JLabel codeLabel = new JLabel("Pairing Code: " + currentConnectionCode);
+        codeLabel.setFont(new Font("Consolas", Font.BOLD, 22));
+        codeLabel.setForeground(COLOR_SUCCESS);
+        codeLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        codeLabel.setBorder(new EmptyBorder(10, 0, 10, 0));
+
+        // Generate Pairing QR Code
+        new Thread(() -> {
+            try {
+                String ipStr = cachedIp;
+                String nameStr = cachedHostName;
+                String pcId = ConfigManager.getPcId();
+                String json = String.format(java.util.Locale.US, "{\"id\":\"%s\",\"ip\":\"%s\",\"port\":5000,\"name\":\"%s\",\"code\":\"%s\"}", 
+                        pcId, ipStr, nameStr, currentConnectionCode);
+                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=1&data="
+                        + java.net.URLEncoder.encode(json, "UTF-8");
+                java.net.URLConnection conn = new java.net.URL(qrUrl).openConnection();
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                java.awt.Image image = javax.imageio.ImageIO.read(conn.getInputStream());
+                SwingUtilities.invokeLater(() -> {
+                    pairingQrLabel.setText("");
+                    pairingQrLabel.setIcon(new ImageIcon(image));
+                });
+            } catch (Exception e) {
+                e.printStackTrace();
+                SwingUtilities.invokeLater(() -> {
+                    pairingQrLabel.setText("QR Code unavailable");
+                });
+            }
+        }).start();
+
+        pairingPanel.add(pairingHeader, BorderLayout.NORTH);
+        pairingPanel.add(pairingQrPanel, BorderLayout.CENTER);
+        pairingPanel.add(codeLabel, BorderLayout.SOUTH);
+
+        JPanel pairingTopSection = new JPanel(new BorderLayout());
+        pairingTopSection.setBackground(BG_MAIN);
+        pairingTopSection.add(pairingPanel, BorderLayout.NORTH);
+        pairingTab.add(pairingTopSection, BorderLayout.CENTER);
+
         // Settings / About Tab
         JPanel aboutTab = new JPanel(new BorderLayout());
         aboutTab.setBackground(BG_MAIN);
@@ -339,6 +433,7 @@ public class PC_Controller {
         aboutTab.add(aboutTopSection, BorderLayout.CENTER);
 
         tabbedPane.addTab("Server Console", serverTab);
+        tabbedPane.addTab("Pairing", pairingTab);
         tabbedPane.addTab("Settings / About", aboutTab);
 
         frame.add(tabbedPane, BorderLayout.CENTER);
@@ -474,9 +569,13 @@ public class PC_Controller {
     //  Update Connection Label
     // ============================================================
     static void updateConnection(String ip) {
+        if (ip != null) {
+            connectedClientIP = ip;
+            lastActivityTime = System.currentTimeMillis();
+        }
         SwingUtilities.invokeLater(() -> {
             String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-            connectionLabel.setText("📱  " + ip + "  —  " + time);
+            connectionLabel.setText("📶  " + (ip == null ? "None" : ip) + "  —  " + time);
         });
     }
 
@@ -511,17 +610,70 @@ public class PC_Controller {
 
             // GET /ping
             server.createContext("/ping", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
-                    addCorsHeaders(exchange);
                     sendResponse(exchange, 405, "Method Not Allowed");
                     return;
                 }
-                String pcName = InetAddress.getLocalHost().getHostName();
+                String pcName = cachedHostName;
                 String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
+                String pcId = ConfigManager.getPcId();
+                
+                boolean isBusy = connectedClientIP != null && !connectedClientIP.equals(clientIP) && (System.currentTimeMillis() - lastActivityTime < CONNECTED_TIMEOUT_MS);
+                String status = isBusy ? "BUSY" : "AVAILABLE";
+                
+                sendResponse(exchange, 200, "PONG:" + pcName + ":" + pcId + ":" + status);
+                // We keep ping silent in logs since it's used for discovery
+            });
+
+            // POST /connect
+            server.createContext("/connect", exchange -> {
                 addCorsHeaders(exchange);
-                sendResponse(exchange, 200, "PONG:" + pcName);
-                log("📡 Ping from " + clientIP);
-                updateConnection(clientIP);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
+                if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                try {
+                    String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    String phoneId = extractField(body, "phoneId");
+                    String code = extractField(body, "code");
+                    String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
+
+                    if (phoneId == null || phoneId.isEmpty()) {
+                        sendResponse(exchange, 400, "Missing phoneId");
+                        return;
+                    }
+
+                    boolean isBusy = connectedClientIP != null && !connectedClientIP.equals(clientIP) && (System.currentTimeMillis() - lastActivityTime < CONNECTED_TIMEOUT_MS);
+                    if (isBusy) {
+                        sendResponse(exchange, 403, "Connected to another device");
+                        return;
+                    }
+
+                    boolean isAuthorized = (code != null && normalizeDigits(code).equals(currentConnectionCode));
+                    log("Connection attempt - provided code: " + code + ", expected: " + currentConnectionCode + ", isAuthorized: " + isAuthorized);
+
+                    if (isAuthorized) {
+                        String responseJson = "{\"status\":\"success\",\"pcId\":\"" + ConfigManager.getPcId() + "\"}";
+                        sendResponse(exchange, 200, responseJson);
+                        log("📱 Connected successfully with Phone: " + phoneId + " (" + clientIP + ")");
+                        updateConnection(clientIP);
+                    } else {
+                        String failReason = "Unauthorized. Provided: '" + code + "', Expected: '" + currentConnectionCode + "'";
+                        sendResponse(exchange, 401, failReason);
+                        log("⚠️ " + failReason + " from " + clientIP);
+                    }
+                } catch (Exception e) {
+                    sendResponse(exchange, 500, "Error: " + e.getMessage());
+                }
             });
 
             // POST /command
@@ -557,6 +709,9 @@ public class PC_Controller {
             server.createContext("/disconnect", exchange -> {
                 addCorsHeaders(exchange);
                 String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
+                if (clientIP.equals(connectedClientIP)) {
+                    connectedClientIP = null;
+                }
                 sendResponse(exchange, 200, "Disconnected successfully.");
                 log("🔌 [" + clientIP + "] disconnected.");
             });
@@ -578,8 +733,12 @@ public class PC_Controller {
 
             // GET /screenshot
             server.createContext("/screenshot", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
                 if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
-                    addCorsHeaders(exchange);
                     sendResponse(exchange, 405, "Method Not Allowed");
                     return;
                 }
@@ -618,7 +777,6 @@ public class PC_Controller {
                     log("📸 Screenshot sent (" + imageBytes.length / 1024 + " KB)");
                 } catch (Exception e) {
                     log("❌ Screenshot error: " + e.getMessage());
-                    addCorsHeaders(exchange);
                     sendResponse(exchange, 500, "Screenshot error: " + e.getMessage());
                 }
             });
@@ -1280,6 +1438,27 @@ public class PC_Controller {
                         // تصغير — نفس الـ Graphics2D بدون إنشاء جديد
                         g2d.drawImage(fullScreen, 0, 0, streamWidth, streamHeight, null);
 
+                        // رسم مؤشر الفأرة بحجم صغير
+                        try {
+                            PointerInfo pointerInfo = MouseInfo.getPointerInfo();
+                            if (pointerInfo != null) {
+                                Point mouse = pointerInfo.getLocation();
+                                int mx = (int) (mouse.x * ((float) streamWidth / screenRect.width));
+                                int my = (int) (mouse.y * ((float) streamHeight / screenRect.height));
+                                
+                                // رسم سهم صغير (مثلث)
+                                int[] xPoints = {mx, mx, mx + 8};
+                                int[] yPoints = {my, my + 12, my + 8};
+                                
+                                g2d.setColor(Color.WHITE);
+                                g2d.fillPolygon(xPoints, yPoints, 3);
+                                g2d.setColor(Color.BLACK);
+                                g2d.setStroke(new BasicStroke(1));
+                                g2d.drawPolygon(xPoints, yPoints, 3);
+                            }
+                        } catch (Exception ignored) {
+                        }
+
                         // ضغط — نفس الـ writer بدون إنشاء جديد
                         ByteArrayOutputStream baos = new ByteArrayOutputStream();
                         writer.setOutput(ImageIO.createImageOutputStream(baos));
@@ -1467,7 +1646,23 @@ public class PC_Controller {
 
             // ✅ CachedThreadPool لدعم stream و commands في نفس الوقت
             server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
-            server.start();
+                    server.createContext("/poll", exchange -> {
+            if ("GET".equals(exchange.getRequestMethod())) {
+                String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
+                if (clientIP.equals(connectedClientIP)) {
+                    lastActivityTime = System.currentTimeMillis();
+                }
+                String cmd = pendingCommands.poll();
+                if (cmd == null) {
+                    sendResponse(exchange, 200, "NONE");
+                } else {
+                    sendResponse(exchange, 200, cmd);
+                }
+            } else {
+                sendResponse(exchange, 405, "Method Not Allowed");
+            }
+        });
+        server.start();
 
             String ip = InetAddress.getLocalHost().getHostAddress();
             String name = InetAddress.getLocalHost().getHostName();
@@ -1536,23 +1731,23 @@ public class PC_Controller {
                     Runtime.getRuntime().exec("cmd /c start spotify");
                     return "Spotify opened.";
                 case "volumeup":
-                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]175)"});
+                    sendMediaKey("AF");
                     return "Volume increased.";
                 case "volumedown":
-                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]174)"});
+                    sendMediaKey("AE");
                     return "Volume decreased.";
                 case "mute":
-                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]173)"});
+                    sendMediaKey("AD");
                     return "Volume muted/unmuted.";
                 case "playpause":
                     isPlaying = !isPlaying;
-                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]179)"});
+                    sendMediaKey("B3");
                     return "Play/Pause toggled.";
                 case "next":
-                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]176)"});
+                    sendMediaKey("B0");
                     return "Next track.";
                 case "previous":
-                    Runtime.getRuntime().exec(new String[]{"powershell", "-c", "(New-Object -ComObject WScript.Shell).SendKeys([char]177)"});
+                    sendMediaKey("B1");
                     return "Previous track.";
                 case "arrowup": {
                     Robot r = new Robot();
@@ -1661,36 +1856,60 @@ public class PC_Controller {
 
     private static String extractField(String json, String fieldName) {
         try {
-            String key = "\"" + fieldName + "\"";
-            int keyIndex = json.indexOf(key);
-            if (keyIndex == -1) {
-                return null;
-            }
-            int colonIndex = json.indexOf(":", keyIndex);
-            if (colonIndex == -1) {
-                return null;
-            }
-            int nextChar = colonIndex + 1;
-            while (nextChar < json.length() && json.charAt(nextChar) == ' ') {
-                nextChar++;
-            }
-            if (json.charAt(nextChar) == '"') {
-                int second = json.indexOf("\"", nextChar + 1);
-                if (second == -1) {
-                    return null;
-                }
-                return json.substring(nextChar + 1, second).trim();
-            } else {
-                int end = nextChar;
-                while (end < json.length()
-                        && (Character.isDigit(json.charAt(end)) || json.charAt(end) == '.' || json.charAt(end) == '-')) {
-                    end++;
-                }
-                return json.substring(nextChar, end).trim();
+            String regex = "\"" + fieldName + "\"\\s*:\\s*(?:\"([^\"]*)\"|([^\",}]+))";
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(json);
+            if (m.find()) {
+                if (m.group(1) != null) return m.group(1).trim();
+                if (m.group(2) != null) return m.group(2).trim();
             }
         } catch (Exception e) {
             return null;
         }
+        return null;
+    }
+
+    private static String getLocalIpAddress() {
+        try {
+            java.util.Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces.hasMoreElements()) {
+                NetworkInterface iface = interfaces.nextElement();
+                String name = iface.getName().toLowerCase();
+                if (iface.isLoopback() || !iface.isUp() || iface.isVirtual() 
+                    || name.contains("vbox") || name.contains("vmware") || name.contains("wsl") 
+                    || name.contains("docker") || name.contains("hyper")) {
+                    continue;
+                }
+                java.util.Enumeration<InetAddress> addresses = iface.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress addr = addresses.nextElement();
+                    if (!addr.isLoopbackAddress() && addr instanceof java.net.Inet4Address) {
+                        return addr.getHostAddress();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // ignore
+        }
+        try {
+            return InetAddress.getLocalHost().getHostAddress();
+        } catch (Exception e) {
+            return "127.0.0.1";
+        }
+    }
+
+    private static String normalizeDigits(String str) {
+        if (str == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (char c : str.toCharArray()) {
+            if (c >= '\u0660' && c <= '\u0669') {
+                sb.append((char) (c - '\u0660' + '0'));
+            } else if (c >= '\u06F0' && c <= '\u06F9') {
+                sb.append((char) (c - '\u06F0' + '0'));
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     private static int getKeyCode(String key) {
@@ -1765,12 +1984,29 @@ public class PC_Controller {
         }
     }
 
+    private static void sendMediaKey(String hexCode) {
+        try {
+            java.io.File vbs = new java.io.File(System.getProperty("java.io.tmpdir"), "mediakey_" + hexCode + ".vbs");
+            if (!vbs.exists()) {
+                java.nio.file.Files.write(vbs.toPath(), ("Set WshShell = CreateObject(\"WScript.Shell\")\r\nWshShell.SendKeys(chr(&h" + hexCode + "))").getBytes(StandardCharsets.UTF_8));
+            }
+            Process p = Runtime.getRuntime().exec(new String[]{"wscript", vbs.getAbsolutePath()});
+            p.waitFor();
+        } catch (Exception e) {
+            log("❌ Error sending media key: " + e.getMessage());
+        }
+    }
+
     private static void sendResponse(HttpExchange exchange, int statusCode, String response) throws IOException {
         byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
-        exchange.sendResponseHeaders(statusCode, bytes.length);
-        OutputStream os = exchange.getResponseBody();
-        os.write(bytes);
-        os.close();
+        if (bytes.length == 0) {
+            exchange.sendResponseHeaders(statusCode, -1);
+        } else {
+            exchange.sendResponseHeaders(statusCode, bytes.length);
+            OutputStream os = exchange.getResponseBody();
+            os.write(bytes);
+            os.close();
+        }
     }
 
     private static void addCorsHeaders(HttpExchange exchange) {
