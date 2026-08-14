@@ -10,7 +10,11 @@ public class ConfigManager {
     private static String pcId = null;
     public static void loadConfig() {
         try {
-            File f = new File(CONFIG_FILE);
+            String userHome = System.getProperty("user.home");
+            File appDir = new File(userHome, ".remote_pc");
+            if (!appDir.exists()) appDir.mkdirs();
+            File f = new File(appDir, CONFIG_FILE);
+            
             if (!f.exists()) {
                 pcId = UUID.randomUUID().toString();
                 Properties props = new Properties();
