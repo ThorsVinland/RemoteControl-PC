@@ -32,11 +32,24 @@ public class PC_Controller {
     static String currentConnectionCode = String.format(java.util.Locale.US, "%06d", new java.util.Random().nextInt(1000000));
 
     static JFrame frame;
-    static JTextArea logArea;
     static JLabel statusLabel;
     static JLabel connectionLabel;
     static JPanel connectionDot;
+    static JLabel ipValueLabel;
+    static JLabel pairingQrLabel;
+    static JLabel codeLabel;
+    static JProgressBar transferProgressBar;
+    static JLabel transferStatusLabel;
 
+    static volatile java.io.File pendingOutgoingFile = null;
+    static volatile String pendingOutgoingFileId = null;
+
+    private static final byte[] SPEEDTEST_PAYLOAD = new byte[65536];
+    static {
+        java.util.Arrays.fill(SPEEDTEST_PAYLOAD, (byte) 'A');
+    }
+
+    // Original dark palette
     static final Color BG_MAIN = new Color(0x12, 0x12, 0x12);
     static final Color BG_SURFACE = new Color(0x1E, 0x1E, 0x1E);
     static final Color BG_VARIANT = new Color(0x2C, 0x2C, 0x2C);
@@ -55,6 +68,7 @@ public class PC_Controller {
 
     // Connection tracking
     static String connectedClientIP = null;
+    static String connectedClientName = null;
     static long lastActivityTime = 0;
     static boolean requireCode = true;
 
@@ -93,11 +107,15 @@ public class PC_Controller {
         UIManager.put("TabbedPane.foreground", COLOR_TEXT);
         UIManager.put("TabbedPane.contentAreaColor", BG_MAIN);
         UIManager.put("TabbedPane.selected", BG_VARIANT);
+        UIManager.put("Button.arc", 12);
+        UIManager.put("Component.arc", 12);
+        UIManager.put("ProgressBar.arc", 12);
+        UIManager.put("ScrollBar.width", 8);
 
         frame = new JFrame("Remote PC");
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        frame.setSize(420, 750);
-        frame.setMinimumSize(new Dimension(420, 600));
+        frame.setSize(540, 680);
+        frame.setMinimumSize(new Dimension(480, 520));
         frame.getContentPane().setBackground(BG_MAIN);
         frame.setLayout(new BorderLayout());
 
@@ -125,13 +143,19 @@ public class PC_Controller {
 
         JPanel statusBadge = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 4));
         statusBadge.setBackground(new Color(0x1B, 0x4B, 0x2B));
-        statusBadge.putClientProperty("FlatLaf.style", "arc: 16"); 
+        statusBadge.putClientProperty("FlatLaf.style", "arc: 16");
         statusBadge.setAlignmentY(Component.CENTER_ALIGNMENT);
-        statusBadge.setMaximumSize(new Dimension(80, 24));
-        
+        statusBadge.setMaximumSize(new Dimension(96, 24));
+
+        connectionDot = new JPanel();
+        connectionDot.setPreferredSize(new Dimension(7, 7));
+        connectionDot.setBackground(new Color(0x81, 0xC7, 0x84));
+        connectionDot.putClientProperty("FlatLaf.style", "arc: 999");
+
         statusLabel = new JLabel("Running");
         statusLabel.setFont(new Font("Segoe UI", Font.BOLD, 11));
         statusLabel.setForeground(new Color(0x81, 0xC7, 0x84));
+        statusBadge.add(connectionDot);
         statusBadge.add(statusLabel);
 
         header.add(titleInfoPanel);
@@ -144,107 +168,115 @@ public class PC_Controller {
         mainCards = new JPanel(cardLayout);
         mainCards.setBackground(BG_MAIN);
 
-        // Tabs Row
-        JPanel tabsPanel = new JPanel(new GridLayout(1, 2));
+        // Tabs Row (3 tabs)
+        JPanel tabsPanel = new JPanel(new GridLayout(1, 3));
         tabsPanel.setBackground(BG_MAIN);
         tabsPanel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, COLOR_BORDER));
-        
-        JLabel dashTab = new JLabel("Dashboard", SwingConstants.CENTER);
-        dashTab.setFont(new Font("Segoe UI", Font.BOLD, 12));
-        dashTab.setForeground(COLOR_INFO);
-        dashTab.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 2, 0, COLOR_INFO),
-            new EmptyBorder(10, 0, 10, 0)
-        ));
 
-        JLabel settingsTab = new JLabel("Settings", SwingConstants.CENTER);
-        settingsTab.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        settingsTab.setForeground(COLOR_SECOND);
-        settingsTab.setBorder(new EmptyBorder(10, 0, 10, 0));
+        JLabel dashTab = createTabLabel("Dashboard", true);
+        JLabel transferTab = createTabLabel("Transfer & Sync", false);
+        JLabel settingsTab = createTabLabel("Settings", false);
 
         tabsPanel.add(dashTab);
+        tabsPanel.add(transferTab);
         tabsPanel.add(settingsTab);
+
+        java.util.function.Consumer<JLabel> selectTab = active -> {
+            for (JLabel tab : new JLabel[]{dashTab, transferTab, settingsTab}) {
+                boolean isSel = tab == active;
+                tab.setFont(new Font("Segoe UI", isSel ? Font.BOLD : Font.PLAIN, 12));
+                tab.setForeground(isSel ? COLOR_INFO : COLOR_SECOND);
+                tab.setBorder(isSel
+                        ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 2, 0, COLOR_INFO), new EmptyBorder(10, 0, 10, 0))
+                        : new EmptyBorder(10, 0, 10, 0));
+            }
+        };
 
         dashTab.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mouseClicked(java.awt.event.MouseEvent evt) {
                 cardLayout.show(mainCards, "DASHBOARD");
-                dashTab.setFont(new Font("Segoe UI", Font.BOLD, 12));
-                dashTab.setForeground(COLOR_INFO);
-                dashTab.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, 2, 0, COLOR_INFO),
-                    new EmptyBorder(10, 0, 10, 0)
-                ));
-                settingsTab.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-                settingsTab.setForeground(COLOR_SECOND);
-                settingsTab.setBorder(new EmptyBorder(10, 0, 10, 0));
+                selectTab.accept(dashTab);
             }
         });
-        
+        transferTab.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                cardLayout.show(mainCards, "TRANSFER");
+                selectTab.accept(transferTab);
+            }
+        });
         settingsTab.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mouseClicked(java.awt.event.MouseEvent evt) {
                 cardLayout.show(mainCards, "SETTINGS");
-                settingsTab.setFont(new Font("Segoe UI", Font.BOLD, 12));
-                settingsTab.setForeground(COLOR_INFO);
-                settingsTab.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, 2, 0, COLOR_INFO),
-                    new EmptyBorder(10, 0, 10, 0)
-                ));
-                dashTab.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-                dashTab.setForeground(COLOR_SECOND);
-                dashTab.setBorder(new EmptyBorder(10, 0, 10, 0));
+                selectTab.accept(settingsTab);
             }
         });
 
         // ----------------------------------------------------
         // Dashboard Card
         // ----------------------------------------------------
-        JPanel dashboardPanel = new JPanel();
+        JPanel dashboardPanel = new ScrollablePanel();
         dashboardPanel.setLayout(new BoxLayout(dashboardPanel, BoxLayout.Y_AXIS));
         dashboardPanel.setBackground(BG_MAIN);
-        dashboardPanel.setBorder(new EmptyBorder(14, 14, 14, 14));
+        dashboardPanel.setBorder(new EmptyBorder(14, 16, 16, 16));
 
         // 1. Info Grid
-        JPanel infoGrid = new JPanel(new GridLayout(1, 3, 8, 0));
+        JPanel infoGrid = new JPanel(new GridLayout(1, 3, 10, 0));
         infoGrid.setBackground(BG_MAIN);
-        infoGrid.setMaximumSize(new Dimension(1000, 70));
-        
+        infoGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 72));
+        infoGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel ipCard = createMiniCard("IP (Click Copy)", cachedIp, COLOR_SUCCESS);
+        ipValueLabel = (JLabel) ipCard.getClientProperty("valueLabel");
+        ipCard.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        ipCard.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(cachedIp), null);
+                log("📋 Copied PC IP: " + cachedIp);
+            }
+        });
         try {
             String hostname = InetAddress.getLocalHost().getHostName();
             infoGrid.add(createMiniCard("Device", hostname, COLOR_INFO));
-            infoGrid.add(createMiniCard("IP", cachedIp, COLOR_SUCCESS));
+            infoGrid.add(ipCard);
             infoGrid.add(createMiniCard("Port", "5000", COLOR_POWER));
         } catch (Exception e) {
             infoGrid.add(createMiniCard("Device", "Unknown", COLOR_ERROR));
-            infoGrid.add(createMiniCard("IP", cachedIp, COLOR_SUCCESS));
+            infoGrid.add(ipCard);
             infoGrid.add(createMiniCard("Port", "5000", COLOR_POWER));
         }
 
-        // 2. Last Connection Bar
-        JPanel lastConnPanel = new JPanel(new BorderLayout());
+        // 2. Connected Device Bar
+        JPanel lastConnPanel = new JPanel(new BorderLayout(10, 0));
         lastConnPanel.setBackground(BG_SURFACE);
-        lastConnPanel.setMaximumSize(new Dimension(1000, 40));
+        lastConnPanel.putClientProperty("FlatLaf.style", "arc: 14");
+        lastConnPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        lastConnPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         lastConnPanel.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
-            new EmptyBorder(10, 12, 10, 12)
+            new EmptyBorder(10, 14, 10, 14)
         ));
-        JLabel lastConnTitle = new JLabel("Last Connection");
+        JLabel lastConnTitle = new JLabel("Connected Device");
         lastConnTitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         lastConnTitle.setForeground(COLOR_SECOND);
-        
-        connectionLabel = new JLabel("No connections yet");
-        connectionLabel.setFont(new Font("Segoe UI", Font.BOLD, 11));
+
+        connectionLabel = new JLabel("Waiting for phone...");
+        connectionLabel.setFont(new Font("Segoe UI", Font.BOLD, 12));
         connectionLabel.setForeground(COLOR_TEXT);
-        
+        connectionLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+
         lastConnPanel.add(lastConnTitle, BorderLayout.WEST);
-        lastConnPanel.add(connectionLabel, BorderLayout.EAST);
+        lastConnPanel.add(connectionLabel, BorderLayout.CENTER);
 
         // 3. Pairing Box
         JPanel pairingBox = new JPanel();
         pairingBox.setLayout(new BoxLayout(pairingBox, BoxLayout.Y_AXIS));
         pairingBox.setBackground(BG_SURFACE);
+        pairingBox.putClientProperty("FlatLaf.style", "arc: 16");
+        pairingBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 360));
+        pairingBox.setAlignmentX(Component.LEFT_ALIGNMENT);
         pairingBox.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
-            new EmptyBorder(16, 16, 16, 16)
+            new EmptyBorder(16, 18, 16, 18)
         ));
 
         JLabel pairTitle = new JLabel("Pair Phone", SwingConstants.CENTER);
@@ -252,33 +284,54 @@ public class PC_Controller {
         pairTitle.setForeground(COLOR_TEXT);
         pairTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        JLabel pairingQrLabel = new JLabel("Loading QR...");
-        pairingQrLabel.setPreferredSize(new Dimension(120, 120));
-        pairingQrLabel.setMaximumSize(new Dimension(120, 120));
+        pairingQrLabel = new JLabel("Loading QR...");
+        pairingQrLabel.setPreferredSize(new Dimension(136, 136));
+        pairingQrLabel.setMaximumSize(new Dimension(136, 136));
         pairingQrLabel.setHorizontalAlignment(SwingConstants.CENTER);
         pairingQrLabel.setForeground(COLOR_SECOND);
+        pairingQrLabel.setOpaque(true);
+        pairingQrLabel.setBackground(Color.WHITE);
         pairingQrLabel.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1));
         pairingQrLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel pairSubtitle = new JLabel("Pairing Code", SwingConstants.CENTER);
-        pairSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        pairSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         pairSubtitle.setForeground(COLOR_SECOND);
         pairSubtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         String spacedCode = currentConnectionCode.replaceAll(".(?=.)", "$0 ");
-        JLabel codeLabel = new JLabel(spacedCode, SwingConstants.CENTER);
+        codeLabel = new JLabel(spacedCode, SwingConstants.CENTER);
         codeLabel.setFont(new Font("Consolas", Font.BOLD, 22));
         codeLabel.setForeground(COLOR_SUCCESS);
         codeLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JPanel codeActions = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
+        codeActions.setBackground(BG_SURFACE);
+        JButton copyCodeBtn = createSmallButton("Copy Code", BG_VARIANT);
+        copyCodeBtn.addActionListener(e -> {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(currentConnectionCode), null);
+            log("📋 Copied pairing code.");
+        });
+        JButton newCodeBtn = createSmallButton("New Code", BG_VARIANT);
+        newCodeBtn.addActionListener(e -> {
+            currentConnectionCode = String.format(java.util.Locale.US, "%06d", new java.util.Random().nextInt(1000000));
+            codeLabel.setText(currentConnectionCode.replaceAll(".(?=.)", "$0 "));
+            refreshPairingQR();
+            log("🔄 Generated new pairing code: " + currentConnectionCode);
+        });
+        codeActions.add(copyCodeBtn);
+        codeActions.add(newCodeBtn);
 
         pairingBox.add(pairTitle);
         pairingBox.add(Box.createVerticalStrut(12));
         pairingBox.add(pairingQrLabel);
         pairingBox.add(Box.createVerticalStrut(12));
         pairingBox.add(pairSubtitle);
-        pairingBox.add(Box.createVerticalStrut(4));
+        pairingBox.add(Box.createVerticalStrut(3));
         pairingBox.add(codeLabel);
-        
+        pairingBox.add(Box.createVerticalStrut(10));
+        pairingBox.add(codeActions);
+
         JCheckBox requireCodeCheckbox = new JCheckBox("Require code", requireCode);
         requireCodeCheckbox.setBackground(BG_SURFACE);
         requireCodeCheckbox.setForeground(COLOR_SECOND);
@@ -286,85 +339,170 @@ public class PC_Controller {
         requireCodeCheckbox.setFocusPainted(false);
         requireCodeCheckbox.addActionListener(e -> requireCode = requireCodeCheckbox.isSelected());
         requireCodeCheckbox.setAlignmentX(Component.CENTER_ALIGNMENT);
-        pairingBox.add(Box.createVerticalStrut(12));
+        pairingBox.add(Box.createVerticalStrut(10));
         pairingBox.add(requireCodeCheckbox);
 
-        // Async QR Load
-        new Thread(() -> {
-            try {
-                String json = String.format(java.util.Locale.US, "{\"id\":\"%s\",\"ip\":\"%s\",\"port\":5000,\"name\":\"%s\",\"code\":\"%s\"}", 
-                        ConfigManager.getPcId(), cachedIp, cachedHostName, currentConnectionCode);
-                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=0&data="
-                        + java.net.URLEncoder.encode(json, "UTF-8");
-                java.awt.Image image = javax.imageio.ImageIO.read(new java.net.URL(qrUrl).openConnection().getInputStream());
-                SwingUtilities.invokeLater(() -> {
-                    pairingQrLabel.setText("");
-                    pairingQrLabel.setIcon(new ImageIcon(image));
-                });
-            } catch (Exception e) {
-                SwingUtilities.invokeLater(() -> pairingQrLabel.setText("QR Error"));
-            }
-        }).start();
-
-        // 4. Activity Log
-        JPanel logBox = new JPanel(new BorderLayout());
-        logBox.setBackground(BG_SURFACE);
-        logBox.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
-            new EmptyBorder(12, 14, 12, 14)
-        ));
-        
-        JLabel logTitle = new JLabel("Activity Log");
-        logTitle.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        logTitle.setForeground(COLOR_TEXT);
-        logTitle.setBorder(new EmptyBorder(0, 0, 8, 0));
-        logBox.add(logTitle, BorderLayout.NORTH);
-
-        logArea = new JTextArea();
-        logArea.setEditable(false);
-        logArea.setBackground(BG_SURFACE);
-        logArea.setForeground(COLOR_SECOND);
-        logArea.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        logArea.setLineWrap(true);
-        logArea.setWrapStyleWord(true);
-        
-        JScrollPane scrollPane = new JScrollPane(logArea);
-        scrollPane.setBorder(null);
-        scrollPane.setBackground(BG_SURFACE);
-        scrollPane.getViewport().setBackground(BG_SURFACE);
-        scrollPane.setPreferredSize(new Dimension(100, 120)); 
-        
-        logBox.add(scrollPane, BorderLayout.CENTER);
+        // Async QR Load + periodic IP monitor (handles switching to phone hotspot)
+        refreshPairingQR();
+        javax.swing.Timer ipMonitorTimer = new javax.swing.Timer(3000, e -> refreshNetworkInfo());
+        ipMonitorTimer.start();
 
         dashboardPanel.add(infoGrid);
-        dashboardPanel.add(Box.createVerticalStrut(14));
+        dashboardPanel.add(Box.createVerticalStrut(12));
         dashboardPanel.add(lastConnPanel);
-        dashboardPanel.add(Box.createVerticalStrut(14));
+        dashboardPanel.add(Box.createVerticalStrut(12));
         dashboardPanel.add(pairingBox);
-        dashboardPanel.add(Box.createVerticalStrut(14));
-        dashboardPanel.add(logBox);
-        
+
         JScrollPane dashboardScroll = new JScrollPane(dashboardPanel);
         dashboardScroll.setBorder(null);
+        dashboardScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         dashboardScroll.getViewport().setBackground(BG_MAIN);
         dashboardScroll.getVerticalScrollBar().setUnitIncrement(16);
 
         mainCards.add(dashboardScroll, "DASHBOARD");
 
         // ----------------------------------------------------
+        // Transfer & Sync Tab (Text Sync + File Transfer + Progress Bar)
+        // ----------------------------------------------------
+        JPanel transferPanel = new ScrollablePanel();
+        transferPanel.setLayout(new BoxLayout(transferPanel, BoxLayout.Y_AXIS));
+        transferPanel.setBackground(BG_MAIN);
+        transferPanel.setBorder(new EmptyBorder(14, 16, 16, 16));
+
+        // Clipboard Text Sync Card
+        JPanel clipCard = new JPanel();
+        clipCard.setLayout(new BoxLayout(clipCard, BoxLayout.Y_AXIS));
+        clipCard.setBackground(BG_SURFACE);
+        clipCard.putClientProperty("FlatLaf.style", "arc: 16");
+        clipCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 150));
+        clipCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        clipCard.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
+            new EmptyBorder(16, 16, 16, 16)
+        ));
+
+        JLabel clipCardTitle = new JLabel("Text Sync");
+        clipCardTitle.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        clipCardTitle.setForeground(COLOR_TEXT);
+        clipCardTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel clipCardSub = new JLabel("Send or receive clipboard text with the connected phone.");
+        clipCardSub.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        clipCardSub.setForeground(COLOR_SECOND);
+        clipCardSub.setBorder(new EmptyBorder(4, 0, 14, 0));
+        clipCardSub.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel clipGrid = new JPanel(new GridLayout(1, 2, 10, 0));
+        clipGrid.setBackground(BG_SURFACE);
+        clipGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        clipGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton sendTextBtn = createActionButton("Send Text", COLOR_INFO, Color.WHITE);
+        sendTextBtn.addActionListener(e -> sendTextToPhone());
+
+        JButton recvTextBtn = createActionButton("Receive Text", BG_VARIANT, COLOR_TEXT);
+        recvTextBtn.addActionListener(e -> {
+            pendingCommands.offer("PUSH_TEXT_TO_PC");
+            log("📥 Requested text from phone clipboard...");
+        });
+
+        clipGrid.add(sendTextBtn);
+        clipGrid.add(recvTextBtn);
+
+        clipCard.add(clipCardTitle);
+        clipCard.add(clipCardSub);
+        clipCard.add(clipGrid);
+
+        // File Transfer Card
+        JPanel fileCard = new JPanel();
+        fileCard.setLayout(new BoxLayout(fileCard, BoxLayout.Y_AXIS));
+        fileCard.setBackground(BG_SURFACE);
+        fileCard.putClientProperty("FlatLaf.style", "arc: 16");
+        fileCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 220));
+        fileCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        fileCard.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
+            new EmptyBorder(16, 16, 16, 16)
+        ));
+
+        JLabel fileCardTitle = new JLabel("File Transfer");
+        fileCardTitle.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        fileCardTitle.setForeground(COLOR_TEXT);
+        fileCardTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel fileCardSub = new JLabel("Send any file or image to your phone, or open your saved folder.");
+        fileCardSub.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        fileCardSub.setForeground(COLOR_SECOND);
+        fileCardSub.setBorder(new EmptyBorder(4, 0, 14, 0));
+        fileCardSub.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel fileBtns = new JPanel(new GridLayout(1, 2, 10, 0));
+        fileBtns.setBackground(BG_SURFACE);
+        fileBtns.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        fileBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton sendFileBtn = createActionButton("Send File to Phone", COLOR_INFO, Color.WHITE);
+        sendFileBtn.addActionListener(e -> chooseAndSendFileToPhone());
+
+        JButton openFolderBtn = createActionButton("Open Saved Folder", BG_VARIANT, COLOR_TEXT);
+        openFolderBtn.addActionListener(e -> openReceivedFolder());
+
+        fileBtns.add(sendFileBtn);
+        fileBtns.add(openFolderBtn);
+
+        transferStatusLabel = new JLabel("");
+        transferStatusLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        transferStatusLabel.setForeground(COLOR_SECOND);
+        transferStatusLabel.setBorder(new EmptyBorder(12, 0, 6, 0));
+        transferStatusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        transferStatusLabel.setVisible(false);
+
+        transferProgressBar = new JProgressBar(0, 100);
+        transferProgressBar.setValue(0);
+        transferProgressBar.setStringPainted(true);
+        transferProgressBar.setString("0%");
+        transferProgressBar.setForeground(COLOR_SUCCESS);
+        transferProgressBar.setBackground(BG_VARIANT);
+        transferProgressBar.setPreferredSize(new Dimension(100, 22));
+        transferProgressBar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 22));
+        transferProgressBar.setAlignmentX(Component.LEFT_ALIGNMENT);
+        transferProgressBar.setVisible(false);
+
+        fileCard.add(fileCardTitle);
+        fileCard.add(fileCardSub);
+        fileCard.add(fileBtns);
+        fileCard.add(transferStatusLabel);
+        fileCard.add(transferProgressBar);
+
+        transferPanel.add(clipCard);
+        transferPanel.add(Box.createVerticalStrut(12));
+        transferPanel.add(fileCard);
+
+        JScrollPane transferScroll = new JScrollPane(transferPanel);
+        transferScroll.setBorder(null);
+        transferScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        transferScroll.getViewport().setBackground(BG_MAIN);
+        transferScroll.getVerticalScrollBar().setUnitIncrement(16);
+
+        mainCards.add(transferScroll, "TRANSFER");
+
+        // ----------------------------------------------------
         // Settings Card
         // ----------------------------------------------------
-        JPanel settingsPanel = new JPanel();
+        JPanel settingsPanel = new ScrollablePanel();
         settingsPanel.setLayout(new BoxLayout(settingsPanel, BoxLayout.Y_AXIS));
         settingsPanel.setBackground(BG_MAIN);
-        settingsPanel.setBorder(new EmptyBorder(14, 14, 14, 14));
+        settingsPanel.setBorder(new EmptyBorder(14, 16, 16, 16));
 
         JPanel mobileAppPanel = new JPanel();
         mobileAppPanel.setLayout(new BoxLayout(mobileAppPanel, BoxLayout.Y_AXIS));
         mobileAppPanel.setBackground(BG_SURFACE);
+        mobileAppPanel.putClientProperty("FlatLaf.style", "arc: 16");
+        mobileAppPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 360));
+        mobileAppPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         mobileAppPanel.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
-                new EmptyBorder(20, 20, 20, 20)));
+                new EmptyBorder(18, 18, 18, 18)));
 
         JLabel mobileAppTitle = new JLabel("Mobile Application", SwingConstants.CENTER);
         mobileAppTitle.setFont(new Font("Segoe UI", Font.BOLD, 16));
@@ -374,12 +512,12 @@ public class PC_Controller {
         JLabel mobileAppDesc = new JLabel("Scan the QR code to download the Android app.");
         mobileAppDesc.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         mobileAppDesc.setForeground(COLOR_SECOND);
-        mobileAppDesc.setBorder(new EmptyBorder(8, 0, 20, 0));
+        mobileAppDesc.setBorder(new EmptyBorder(8, 0, 18, 0));
         mobileAppDesc.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel appQrLabel = new JLabel("Loading QR...");
-        appQrLabel.setPreferredSize(new Dimension(160, 160));
-        appQrLabel.setMaximumSize(new Dimension(160, 160));
+        appQrLabel.setPreferredSize(new Dimension(150, 150));
+        appQrLabel.setMaximumSize(new Dimension(150, 150));
         appQrLabel.setHorizontalAlignment(SwingConstants.CENTER);
         appQrLabel.setForeground(COLOR_SECOND);
         appQrLabel.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1));
@@ -387,7 +525,7 @@ public class PC_Controller {
 
         new Thread(() -> {
             try {
-                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=0&data="
+                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=150x150&margin=0&data="
                         + java.net.URLEncoder.encode(MOBILE_APP_URL, "UTF-8");
                 java.awt.Image image = javax.imageio.ImageIO.read(new java.net.URL(qrUrl));
                 SwingUtilities.invokeLater(() -> {
@@ -407,18 +545,11 @@ public class PC_Controller {
         urlField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(COLOR_BORDER),
                 new EmptyBorder(8, 12, 8, 12)));
-        urlField.setPreferredSize(new Dimension(280, 32));
-        
-        JPanel urlWrap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-        urlWrap.setBackground(BG_SURFACE);
-        urlWrap.add(urlField);
+        urlField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        urlField.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        JButton downloadBtn = new JButton("Download Link");
-        downloadBtn.setBackground(COLOR_INFO);
-        downloadBtn.setForeground(Color.WHITE);
-        downloadBtn.setFocusPainted(false);
-        downloadBtn.setFont(new Font("Segoe UI", Font.BOLD, 12));
-        downloadBtn.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        JButton downloadBtn = createActionButton("Download Link", COLOR_INFO, Color.WHITE);
+        downloadBtn.setMaximumSize(new Dimension(180, 40));
         downloadBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
         downloadBtn.addActionListener(e -> {
             try {
@@ -431,33 +562,105 @@ public class PC_Controller {
         mobileAppPanel.add(mobileAppTitle);
         mobileAppPanel.add(mobileAppDesc);
         mobileAppPanel.add(appQrLabel);
-        mobileAppPanel.add(Box.createVerticalStrut(20));
-        mobileAppPanel.add(urlWrap);
-        mobileAppPanel.add(Box.createVerticalStrut(10));
+        mobileAppPanel.add(Box.createVerticalStrut(16));
+        mobileAppPanel.add(urlField);
+        mobileAppPanel.add(Box.createVerticalStrut(12));
         mobileAppPanel.add(downloadBtn);
 
         settingsPanel.add(mobileAppPanel);
+        settingsPanel.add(Box.createVerticalStrut(14));
+
+        // Received Files Folder Settings Card
+        JPanel folderPanel = new JPanel();
+        folderPanel.setLayout(new BoxLayout(folderPanel, BoxLayout.Y_AXIS));
+        folderPanel.setBackground(BG_SURFACE);
+        folderPanel.putClientProperty("FlatLaf.style", "arc: 16");
+        folderPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 190));
+        folderPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        folderPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
+                new EmptyBorder(16, 16, 16, 16)));
+
+        JLabel folderTitle = new JLabel("Received Files Folder");
+        folderTitle.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        folderTitle.setForeground(COLOR_TEXT);
+        folderTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel folderDesc = new JLabel("Folder where files received from the phone are saved.");
+        folderDesc.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        folderDesc.setForeground(COLOR_SECOND);
+        folderDesc.setBorder(new EmptyBorder(4, 0, 10, 0));
+        folderDesc.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JTextField folderPathField = new JTextField(ConfigManager.getReceivedFolderPath());
+        folderPathField.setEditable(false);
+        folderPathField.setBackground(BG_MAIN);
+        folderPathField.setForeground(COLOR_TEXT);
+        folderPathField.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        folderPathField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(COLOR_BORDER),
+                new EmptyBorder(8, 10, 8, 10)));
+        folderPathField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        folderPathField.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel folderBtns = new JPanel(new GridLayout(1, 2, 10, 0));
+        folderBtns.setBackground(BG_SURFACE);
+        folderBtns.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        folderBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton browseFolderBtn = createActionButton("Change Folder", COLOR_INFO, Color.WHITE);
+        browseFolderBtn.addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser(getReceivedFolder());
+            chooser.setDialogTitle("Select Received Files Folder");
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                java.io.File chosen = chooser.getSelectedFile();
+                if (chosen != null) {
+                    ConfigManager.setReceivedFolderPath(chosen.getAbsolutePath());
+                    folderPathField.setText(ConfigManager.getReceivedFolderPath());
+                    log("📁 Received folder updated: " + chosen.getAbsolutePath());
+                }
+            }
+        });
+
+        JButton resetFolderBtn = createActionButton("Reset Default", BG_VARIANT, COLOR_TEXT);
+        resetFolderBtn.addActionListener(e -> {
+            ConfigManager.setReceivedFolderPath(ConfigManager.getDefaultReceivedFolder());
+            folderPathField.setText(ConfigManager.getReceivedFolderPath());
+            log("📁 Received folder reset to default.");
+        });
+
+        folderBtns.add(browseFolderBtn);
+        folderBtns.add(resetFolderBtn);
+
+        folderPanel.add(folderTitle);
+        folderPanel.add(folderDesc);
+        folderPanel.add(folderPathField);
+        folderPanel.add(Box.createVerticalStrut(10));
+        folderPanel.add(folderBtns);
+
+        settingsPanel.add(folderPanel);
         
         JScrollPane settingsScroll = new JScrollPane(settingsPanel);
         settingsScroll.setBorder(null);
+        settingsScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         settingsScroll.getViewport().setBackground(BG_MAIN);
+        settingsScroll.getVerticalScrollBar().setUnitIncrement(16);
 
         mainCards.add(settingsScroll, "SETTINGS");
 
         // Buttons Row
-        JPanel buttonsRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-        buttonsRow.setBackground(BG_MAIN);
-        buttonsRow.setBorder(new EmptyBorder(14, 14, 14, 14));
+        JPanel buttonsRow = new JPanel(new BorderLayout());
+        buttonsRow.setBackground(BG_SURFACE);
+        buttonsRow.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, COLOR_BORDER),
+                new EmptyBorder(10, 14, 10, 14)));
 
-        JButton stopBtn = new JButton("Stop Server");
-        stopBtn.setBackground(COLOR_POWER);
-        stopBtn.setForeground(Color.WHITE);
-        stopBtn.setFocusPainted(false);
-        stopBtn.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        stopBtn.setBorder(BorderFactory.createEmptyBorder(10, 20, 10, 20));
+        JButton stopBtn = createActionButton("Stop Server", COLOR_POWER, Color.WHITE);
+        stopBtn.setPreferredSize(new Dimension(0, 42));
         stopBtn.addActionListener(e -> showStyledConfirm("Exit", "Stop server and exit?", () -> stopServer()));
 
-        buttonsRow.add(stopBtn);
+        buttonsRow.add(stopBtn, BorderLayout.CENTER);
 
         // Main Layout Assembly
         JPanel topWrapper = new JPanel();
@@ -547,6 +750,138 @@ public class PC_Controller {
         dialog.setVisible(true);
     }
 
+    static JLabel createTabLabel(String title, boolean active) {
+        JLabel tab = new JLabel(title, SwingConstants.CENTER);
+        tab.setFont(new Font("Segoe UI", active ? Font.BOLD : Font.PLAIN, 12));
+        tab.setForeground(active ? COLOR_INFO : COLOR_SECOND);
+        tab.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        tab.setBorder(active
+                ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 2, 0, COLOR_INFO), new EmptyBorder(10, 0, 10, 0))
+                : new EmptyBorder(10, 0, 10, 0));
+        return tab;
+    }
+
+    static class ScrollablePanel extends JPanel implements Scrollable {
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 64;
+        }
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    static JButton createActionButton(String text, Color bg, Color fg) {
+        JButton btn = new JButton(text);
+        btn.setBackground(bg);
+        btn.setForeground(fg);
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        btn.setBorderPainted(false);
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.putClientProperty("FlatLaf.style", "arc: 12");
+        btn.setBorder(new EmptyBorder(8, 12, 8, 12));
+        btn.setPreferredSize(new Dimension(140, 42));
+        return btn;
+    }
+
+    static java.io.File getReceivedFolder() {
+        java.io.File dir = new java.io.File(ConfigManager.getReceivedFolderPath());
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    static void updateTransferProgress(String status, int percent) {
+        SwingUtilities.invokeLater(() -> {
+            if (transferStatusLabel != null) {
+                transferStatusLabel.setVisible(true);
+                transferStatusLabel.setText(status);
+            }
+            if (transferProgressBar != null) {
+                int clamped = Math.max(0, Math.min(100, percent));
+                transferProgressBar.setVisible(true);
+                transferProgressBar.setValue(clamped);
+                transferProgressBar.setString(clamped + "%");
+            }
+        });
+    }
+
+    static void hideTransferProgress() {
+        SwingUtilities.invokeLater(() -> {
+            if (transferStatusLabel != null) {
+                transferStatusLabel.setVisible(false);
+                transferStatusLabel.setText("");
+            }
+            if (transferProgressBar != null) {
+                transferProgressBar.setVisible(false);
+                transferProgressBar.setValue(0);
+                transferProgressBar.setString("0%");
+            }
+        });
+    }
+
+    static void sendTextToPhone() {
+        try {
+            java.awt.datatransfer.Clipboard cb = Toolkit.getDefaultToolkit().getSystemClipboard();
+            String currentText = "";
+            if (cb.isDataFlavorAvailable(java.awt.datatransfer.DataFlavor.stringFlavor)) {
+                currentText = (String) cb.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            }
+            JTextArea textArea = new JTextArea(currentText, 5, 28);
+            textArea.setBackground(BG_VARIANT);
+            textArea.setForeground(COLOR_TEXT);
+            textArea.setCaretColor(COLOR_TEXT);
+            textArea.setLineWrap(true);
+            textArea.setWrapStyleWord(true);
+            JScrollPane scroll = new JScrollPane(textArea);
+            scroll.setBorder(BorderFactory.createLineBorder(COLOR_BORDER));
+            int res = JOptionPane.showConfirmDialog(frame, scroll, "Send Text to Phone Clipboard", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (res == JOptionPane.OK_OPTION && !textArea.getText().isEmpty()) {
+                cb.setContents(new java.awt.datatransfer.StringSelection(textArea.getText()), null);
+                pendingCommands.offer("PULL_TEXT_FROM_PC");
+                log("📤 Queued text push to phone (" + textArea.getText().length() + " chars)");
+            }
+        } catch (Exception ex) {
+            log("❌ Send text error: " + ex.getMessage());
+        }
+    }
+
+    static void chooseAndSendFileToPhone() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Select File to Send to Phone");
+        if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
+            java.io.File file = chooser.getSelectedFile();
+            if (file != null && file.exists() && file.isFile()) {
+                pendingOutgoingFile = file;
+                pendingOutgoingFileId = String.valueOf(System.currentTimeMillis());
+                pendingCommands.offer("PULL_FILE_FROM_PC");
+                updateTransferProgress("Waiting for phone to download " + file.getName() + "...", 0);
+                log("📤 File queued for phone: " + file.getName() + " (" + Math.max(1, file.length() / 1024) + " KB)");
+            }
+        }
+    }
+
+    static void openReceivedFolder() {
+        try {
+            java.awt.Desktop.getDesktop().open(getReceivedFolder());
+        } catch (Exception ex) {
+            log("❌ Could not open folder: " + ex.getMessage());
+        }
+    }
+
     // ============================================================
     //  Mini Card
     // ============================================================
@@ -554,27 +889,78 @@ public class PC_Controller {
         JPanel card = new JPanel();
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBackground(BG_SURFACE);
+        card.putClientProperty("FlatLaf.style", "arc: 14");
         card.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
-                new EmptyBorder(10, 8, 10, 8)));
+                new EmptyBorder(8, 10, 8, 10)));
+
+        JPanel accentBar = new JPanel();
+        accentBar.setBackground(accentColor);
+        accentBar.setPreferredSize(new Dimension(24, 3));
+        accentBar.setMaximumSize(new Dimension(24, 3));
+        accentBar.setAlignmentX(Component.LEFT_ALIGNMENT);
+        accentBar.putClientProperty("FlatLaf.style", "arc: 999");
 
         JLabel titleLabel = new JLabel(title);
-        titleLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        titleLabel.setFont(new Font("Segoe UI", Font.PLAIN, 10));
         titleLabel.setForeground(COLOR_SECOND);
-        titleLabel.setBorder(new EmptyBorder(4, 0, 2, 0));
+        titleLabel.setBorder(new EmptyBorder(5, 0, 2, 0));
         titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel valueLabel = new JLabel(value);
         valueLabel.setFont(new Font("Segoe UI", Font.BOLD, 12));
         valueLabel.setForeground(COLOR_TEXT);
         valueLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        
-        valueLabel.setPreferredSize(new Dimension(80, 20));
-        valueLabel.setMaximumSize(new Dimension(100, 20));
 
+        valueLabel.setPreferredSize(new Dimension(120, 20));
+        valueLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
+
+        card.add(accentBar);
         card.add(titleLabel);
         card.add(valueLabel);
+        card.putClientProperty("valueLabel", valueLabel);
         return card;
+    }
+
+    static void refreshPairingQR() {
+        if (pairingQrLabel == null) return;
+        final String ipSnapshot = cachedIp;
+        new Thread(() -> {
+            try {
+                String json = String.format(java.util.Locale.US, "{\"id\":\"%s\",\"ip\":\"%s\",\"port\":5000,\"name\":\"%s\",\"code\":\"%s\"}",
+                        ConfigManager.getPcId(), ipSnapshot, cachedHostName, currentConnectionCode);
+                String qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=0&data="
+                        + java.net.URLEncoder.encode(json, "UTF-8");
+                java.net.URLConnection conn = new java.net.URL(qrUrl).openConnection();
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(4000);
+                java.awt.Image image = javax.imageio.ImageIO.read(conn.getInputStream());
+                if (image != null) {
+                    SwingUtilities.invokeLater(() -> {
+                        pairingQrLabel.setText("");
+                        pairingQrLabel.setIcon(new ImageIcon(image));
+                    });
+                }
+            } catch (Exception e) {
+                SwingUtilities.invokeLater(() -> {
+                    if (pairingQrLabel.getIcon() == null) {
+                        pairingQrLabel.setText("QR Error");
+                    }
+                });
+            }
+        }).start();
+    }
+
+    static void refreshNetworkInfo() {
+        String latestIp = getLocalIpAddress();
+        if (latestIp != null && !latestIp.equals(cachedIp)) {
+            cachedIp = latestIp;
+            if (ipValueLabel != null) {
+                ipValueLabel.setText(cachedIp);
+            }
+            log("🔄 Network IP updated: http://" + cachedIp + ":5000");
+            refreshPairingQR();
+        }
     }
 
     // ============================================================
@@ -593,27 +979,40 @@ public class PC_Controller {
     }
 
     // ============================================================
-    //  Log
+    //  Log (console only)
     // ============================================================
     static void log(String message) {
-        SwingUtilities.invokeLater(() -> {
-            String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-            logArea.append("[" + time + "] " + message + "\n");
-            logArea.setCaretPosition(logArea.getDocument().getLength());
-        });
+        String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+        System.out.println("[" + time + "] " + message);
     }
 
     // ============================================================
     //  Update Connection Label
     // ============================================================
     static void updateConnection(String ip) {
+        updateConnection(ip, null);
+    }
+
+    static void updateConnection(String ip, String phoneName) {
         if (ip != null) {
+            if (!ip.equals(connectedClientIP)) {
+                connectedClientName = (phoneName != null && !phoneName.isBlank()) ? phoneName.trim() : null;
+            } else if (phoneName != null && !phoneName.isBlank()) {
+                connectedClientName = phoneName.trim();
+            }
             connectedClientIP = ip;
             lastActivityTime = System.currentTimeMillis();
         }
         SwingUtilities.invokeLater(() -> {
+            if (ip == null) {
+                connectionLabel.setText("Waiting for phone...");
+                return;
+            }
             String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-            connectionLabel.setText("📶  " + (ip == null ? "None" : ip) + "  —  " + time);
+            String devicePart = (connectedClientName != null && !connectedClientName.isBlank())
+                    ? connectedClientName + "  (" + ip + ")"
+                    : ip;
+            connectionLabel.setText("📱  " + devicePart + "  —  " + time);
         });
     }
 
@@ -682,6 +1081,7 @@ public class PC_Controller {
                 try {
                     String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                     String phoneId = extractField(body, "phoneId");
+                    String phoneName = extractField(body, "phoneName");
                     String code = extractField(body, "code");
                     String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
 
@@ -702,8 +1102,8 @@ public class PC_Controller {
                     if (isAuthorized) {
                         String responseJson = "{\"status\":\"success\",\"pcId\":\"" + ConfigManager.getPcId() + "\"}";
                         sendResponse(exchange, 200, responseJson);
-                        log("📱 Connected successfully with Phone: " + phoneId + " (" + clientIP + ")");
-                        updateConnection(clientIP);
+                        log("📱 Connected successfully with Phone: " + (phoneName != null ? phoneName : phoneId) + " (" + clientIP + ")");
+                        updateConnection(clientIP, phoneName);
                     } else {
                         String failReason = "Unauthorized. Provided: '" + code + "', Expected: '" + currentConnectionCode + "'";
                         sendResponse(exchange, 401, failReason);
@@ -749,6 +1149,8 @@ public class PC_Controller {
                 String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
                 if (clientIP.equals(connectedClientIP)) {
                     connectedClientIP = null;
+                    connectedClientName = null;
+                    updateConnection(null, null);
                 }
                 sendResponse(exchange, 200, "Disconnected successfully.");
                 log("🔌 [" + clientIP + "] disconnected.");
@@ -1188,11 +1590,10 @@ public class PC_Controller {
                     }
 
                     String keysArrayStr = body.substring(startIdx + 1, endIdx);
-                    String[] parts = keysArrayStr.split(",");
                     java.util.List<Integer> keyCodes = new java.util.ArrayList<>();
-
-                    for (String p : parts) {
-                        p = p.trim().replace("\"", "");
+                    java.util.regex.Matcher keyMatcher = java.util.regex.Pattern.compile("\"([^\"]*)\"").matcher(keysArrayStr);
+                    while (keyMatcher.find()) {
+                        String p = keyMatcher.group(1).trim();
                         if (!p.isEmpty()) {
                             int code = getKeyCode(p);
                             if (code != -1) {
@@ -1702,6 +2103,154 @@ public class PC_Controller {
                 }
             });
 
+            // POST /file/upload
+            server.createContext("/file/upload", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
+                if (!exchange.getRequestMethod().equalsIgnoreCase("POST")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                String rawName = exchange.getRequestHeaders().getFirst("X-File-Name");
+                String fileName = "received_file";
+                if (rawName != null && !rawName.isBlank()) {
+                    try {
+                        fileName = java.net.URLDecoder.decode(rawName, StandardCharsets.UTF_8);
+                    } catch (Exception ignored) {
+                        fileName = rawName;
+                    }
+                }
+                fileName = new java.io.File(fileName).getName().replaceAll("[\\\\/:*?\"<>|]", "_");
+                if (fileName.isBlank()) fileName = "received_file";
+
+                long totalSize = -1;
+                String sizeHeader = exchange.getRequestHeaders().getFirst("X-File-Size");
+                if (sizeHeader == null) sizeHeader = exchange.getRequestHeaders().getFirst("Content-Length");
+                if (sizeHeader != null) {
+                    try { totalSize = Long.parseLong(sizeHeader.trim()); } catch (Exception ignored) {}
+                }
+
+                java.io.File outDir = getReceivedFolder();
+                java.io.File outFile = new java.io.File(outDir, fileName);
+                if (outFile.exists()) {
+                    int dot = fileName.lastIndexOf('.');
+                    String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+                    String ext = dot > 0 ? fileName.substring(dot) : "";
+                    outFile = new java.io.File(outDir, base + "_" + System.currentTimeMillis() + ext);
+                }
+
+                try (InputStream is = exchange.getRequestBody();
+                     java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                    byte[] buffer = new byte[65536];
+                    long received = 0;
+                    int read;
+                    long lastUiUpdate = 0;
+                    updateTransferProgress("Receiving " + outFile.getName() + "...", 0);
+                    while ((read = is.read(buffer)) != -1) {
+                        fos.write(buffer, 0, read);
+                        received += read;
+                        long now = System.currentTimeMillis();
+                        if (now - lastUiUpdate > 80) {
+                            lastUiUpdate = now;
+                            int pct = totalSize > 0 ? (int) Math.min(99, (received * 100L) / totalSize) : 0;
+                            updateTransferProgress("Receiving " + outFile.getName() + " (" + pct + "%)", pct);
+                        }
+                    }
+                    hideTransferProgress();
+                    log("📁 Received file: " + outFile.getAbsolutePath());
+                    exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                    sendResponse(exchange, 200, "{\"status\":\"success\",\"file\":\"" + outFile.getName().replace("\"", "") + "\"}");
+                } catch (Exception e) {
+                    hideTransferProgress();
+                    log("❌ File upload error: " + e.getMessage());
+                    sendResponse(exchange, 500, "Upload failed: " + e.getMessage());
+                }
+            });
+
+            // GET /file/pending
+            server.createContext("/file/pending", exchange -> {
+                addCorsHeaders(exchange);
+                if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                java.io.File f = pendingOutgoingFile;
+                String fid = pendingOutgoingFileId;
+                if (f != null && f.exists() && fid != null) {
+                    String safeName = f.getName().replace("\\", "\\\\").replace("\"", "\\\"");
+                    sendResponse(exchange, 200, "{\"id\":\"" + fid + "\",\"name\":\"" + safeName + "\",\"size\":" + f.length() + "}");
+                } else {
+                    sendResponse(exchange, 200, "{\"id\":null}");
+                }
+            });
+
+            // GET /file/download
+            server.createContext("/file/download", exchange -> {
+                addCorsHeaders(exchange);
+                if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                java.io.File f = pendingOutgoingFile;
+                if (f == null || !f.exists()) {
+                    sendResponse(exchange, 404, "No pending file");
+                    return;
+                }
+                long totalSize = f.length();
+                exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
+                exchange.getResponseHeaders().set("X-File-Name", java.net.URLEncoder.encode(f.getName(), StandardCharsets.UTF_8));
+                exchange.sendResponseHeaders(200, totalSize);
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(f);
+                     OutputStream os = exchange.getResponseBody()) {
+                    byte[] buffer = new byte[65536];
+                    long sent = 0;
+                    int read;
+                    long lastUiUpdate = 0;
+                    updateTransferProgress("Sending " + f.getName() + "...", 0);
+                    while ((read = fis.read(buffer)) != -1) {
+                        os.write(buffer, 0, read);
+                        sent += read;
+                        long now = System.currentTimeMillis();
+                        if (now - lastUiUpdate > 80) {
+                            lastUiUpdate = now;
+                            int pct = totalSize > 0 ? (int) Math.min(99, (sent * 100L) / totalSize) : 0;
+                            updateTransferProgress("Sending " + f.getName() + " (" + pct + "%)", pct);
+                        }
+                    }
+                    os.flush();
+                    pendingOutgoingFile = null;
+                    pendingOutgoingFileId = null;
+                    hideTransferProgress();
+                    log("📤 Sent file to phone: " + f.getName());
+                } catch (Exception e) {
+                    hideTransferProgress();
+                    log("❌ File download error: " + e.getMessage());
+                }
+            });
+
+            // GET /speedtest
+            server.createContext("/speedtest", exchange -> {
+                addCorsHeaders(exchange);
+                if (exchange.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    sendResponse(exchange, 204, "");
+                    return;
+                }
+                if (!exchange.getRequestMethod().equalsIgnoreCase("GET")) {
+                    sendResponse(exchange, 405, "Method Not Allowed");
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
+                exchange.getResponseHeaders().set("Cache-Control", "no-store, no-cache");
+                exchange.sendResponseHeaders(200, SPEEDTEST_PAYLOAD.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(SPEEDTEST_PAYLOAD);
+                }
+            });
+
             // ✅ CachedThreadPool لدعم stream و commands في نفس الوقت
             server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
                     server.createContext("/poll", exchange -> {
@@ -1722,11 +2271,16 @@ public class PC_Controller {
         });
         server.start();
 
-            String ip = InetAddress.getLocalHost().getHostAddress();
-            String name = InetAddress.getLocalHost().getHostName();
+            refreshNetworkInfo();
+            String ip = cachedIp;
+            String name = cachedHostName;
             log("✅ Server started successfully.");
             log("🖥️  PC Name : " + name);
             log("🌐  Address : http://" + ip + ":5000");
+            java.util.List<String> allIps = getAllLocalIpAddresses();
+            if (allIps.size() > 1) {
+                log("📡  All IPs : " + String.join(", ", allIps));
+            }
             log("─────────────────────────────────");
             log("Waiting for connections...");
 
@@ -1926,27 +2480,86 @@ public class PC_Controller {
         return null;
     }
 
-    private static String getLocalIpAddress() {
+    private static boolean isVirtualOrIgnoredInterface(NetworkInterface iface) {
+        try {
+            if (iface.isLoopback() || !iface.isUp() || iface.isVirtual()) {
+                return true;
+            }
+            String combined = (iface.getName() + " " + iface.getDisplayName()).toLowerCase();
+            String[] ignoredTokens = {
+                "vbox", "virtualbox", "vmware", "wsl", "docker", "hyper",
+                "vethernet", "virtual", "tap-", "tun", "wireguard", "zerotier",
+                "hamachi", "bluetooth", "npcap", "loopback", "teredo", "isatap"
+            };
+            for (String token : ignoredTokens) {
+                if (combined.contains(token)) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+            return true;
+        }
+        return false;
+    }
+
+    private static java.util.List<String> getAllLocalIpAddresses() {
+        java.util.List<String> ips = new java.util.ArrayList<>();
         try {
             java.util.Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
                 NetworkInterface iface = interfaces.nextElement();
-                String name = iface.getName().toLowerCase();
-                if (iface.isLoopback() || !iface.isUp() || iface.isVirtual() 
-                    || name.contains("vbox") || name.contains("vmware") || name.contains("wsl") 
-                    || name.contains("docker") || name.contains("hyper")) {
+                if (isVirtualOrIgnoredInterface(iface)) {
                     continue;
                 }
                 java.util.Enumeration<InetAddress> addresses = iface.getInetAddresses();
                 while (addresses.hasMoreElements()) {
                     InetAddress addr = addresses.nextElement();
-                    if (!addr.isLoopbackAddress() && addr instanceof java.net.Inet4Address) {
-                        return addr.getHostAddress();
+                    if (!addr.isLoopbackAddress() && !addr.isLinkLocalAddress() && addr instanceof java.net.Inet4Address) {
+                        ips.add(addr.getHostAddress());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return ips;
+    }
+
+    private static String getLocalIpAddress() {
+        String bestIp = null;
+        int bestScore = -1;
+        try {
+            java.util.Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces.hasMoreElements()) {
+                NetworkInterface iface = interfaces.nextElement();
+                if (isVirtualOrIgnoredInterface(iface)) {
+                    continue;
+                }
+                String combined = (iface.getName() + " " + iface.getDisplayName()).toLowerCase();
+                boolean isWifi = combined.contains("wi-fi") || combined.contains("wifi")
+                        || combined.contains("wlan") || combined.contains("wireless");
+
+                java.util.Enumeration<InetAddress> addresses = iface.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress addr = addresses.nextElement();
+                    if (addr.isLoopbackAddress() || addr.isLinkLocalAddress() || !(addr instanceof java.net.Inet4Address)) {
+                        continue;
+                    }
+                    String host = addr.getHostAddress();
+                    int score = 1;
+                    if (addr.isSiteLocalAddress()) score += 2;
+                    if (host.startsWith("192.168.")) score += 2;
+                    if (isWifi) score += 3;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestIp = host;
                     }
                 }
             }
         } catch (Exception e) {
             // ignore
+        }
+        if (bestIp != null) {
+            return bestIp;
         }
         try {
             return InetAddress.getLocalHost().getHostAddress();
@@ -1978,7 +2591,17 @@ public class PC_Controller {
             case "backspace":
                 return KeyEvent.VK_BACK_SPACE;
             case "delete":
+            case "del":
                 return KeyEvent.VK_DELETE;
+            case "insert":
+            case "ins":
+                return KeyEvent.VK_INSERT;
+            case "printscreen":
+            case "prtsc":
+                return KeyEvent.VK_PRINTSCREEN;
+            case "capslock":
+            case "caps":
+                return KeyEvent.VK_CAPS_LOCK;
             case "enter":
                 return KeyEvent.VK_ENTER;
             case "escape":
@@ -2000,6 +2623,12 @@ public class PC_Controller {
                 return KeyEvent.VK_HOME;
             case "end":
                 return KeyEvent.VK_END;
+            case "pageup":
+            case "pgup":
+                return KeyEvent.VK_PAGE_UP;
+            case "pagedown":
+            case "pgdn":
+                return KeyEvent.VK_PAGE_DOWN;
             case "ctrl":
             case "control":
                 return KeyEvent.VK_CONTROL;
@@ -2010,6 +2639,28 @@ public class PC_Controller {
             case "win":
             case "windows":
                 return KeyEvent.VK_WINDOWS;
+            case "`":
+                return KeyEvent.VK_BACK_QUOTE;
+            case "-":
+                return KeyEvent.VK_MINUS;
+            case "=":
+                return KeyEvent.VK_EQUALS;
+            case "[":
+                return KeyEvent.VK_OPEN_BRACKET;
+            case "]":
+                return KeyEvent.VK_CLOSE_BRACKET;
+            case "\\":
+                return KeyEvent.VK_BACK_SLASH;
+            case ";":
+                return KeyEvent.VK_SEMICOLON;
+            case "'":
+                return KeyEvent.VK_QUOTE;
+            case ",":
+                return KeyEvent.VK_COMMA;
+            case ".":
+                return KeyEvent.VK_PERIOD;
+            case "/":
+                return KeyEvent.VK_SLASH;
             case "f1":
                 return KeyEvent.VK_F1;
             case "f2":
@@ -2070,7 +2721,7 @@ public class PC_Controller {
     private static void addCorsHeaders(HttpExchange exchange) {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         exchange.getResponseHeaders().add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-        exchange.getResponseHeaders().add("Access-Control-Allow-Headers", "Content-Type");
+        exchange.getResponseHeaders().add("Access-Control-Allow-Headers", "Content-Type, X-File-Name, X-File-Size");
         exchange.getResponseHeaders().add("Content-Type", "text/plain; charset=utf-8");
     }
 }

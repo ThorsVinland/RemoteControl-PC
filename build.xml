@@ -70,4 +70,23 @@
     nbproject/build-impl.xml file. 
 
     -->
+    <target name="-post-jar">
+        <!-- Create a temporary directory to extract libraries -->
+        <mkdir dir="${build.dir}/fat-jar-temp"/>
+        
+        <!-- Unzip all dependency JARs from dist/lib into the temp directory -->
+        <unzip dest="${build.dir}/fat-jar-temp">
+            <fileset dir="${dist.dir}/lib">
+                <include name="**/*.jar"/>
+            </fileset>
+        </unzip>
+        
+        <!-- Update the main JAR with the extracted library classes -->
+        <jar destfile="${dist.jar}" update="true">
+            <fileset dir="${build.dir}/fat-jar-temp"/>
+        </jar>
+        
+        <!-- Delete the temporary directory -->
+        <delete dir="${build.dir}/fat-jar-temp"/>
+    </target>
 </project>
