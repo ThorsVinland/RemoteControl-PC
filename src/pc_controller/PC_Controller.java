@@ -25,7 +25,17 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
 public class PC_Controller {
-    private static java.util.Queue<String> pendingCommands = new java.util.LinkedList<>();
+    private static final java.util.Queue<String> pendingCommands = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final Object pollMonitor = new Object();
+    private static volatile boolean serverStopping = false;
+
+    static void offerCommand(String cmd) {
+        if (cmd == null) return;
+        pendingCommands.offer(cmd);
+        synchronized (pollMonitor) {
+            pollMonitor.notifyAll();
+        }
+    }
 
     static HttpServer server;
     static boolean isPlaying = false;
@@ -384,13 +394,8 @@ public class PC_Controller {
         JLabel clipCardTitle = new JLabel("Text Sync");
         clipCardTitle.setFont(new Font("Segoe UI", Font.BOLD, 14));
         clipCardTitle.setForeground(COLOR_TEXT);
+        clipCardTitle.setBorder(new EmptyBorder(0, 0, 12, 0));
         clipCardTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        JLabel clipCardSub = new JLabel("Send or receive clipboard text with the connected phone.");
-        clipCardSub.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        clipCardSub.setForeground(COLOR_SECOND);
-        clipCardSub.setBorder(new EmptyBorder(4, 0, 14, 0));
-        clipCardSub.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel clipGrid = new JPanel(new GridLayout(1, 2, 10, 0));
         clipGrid.setBackground(BG_SURFACE);
@@ -402,7 +407,7 @@ public class PC_Controller {
 
         JButton recvTextBtn = createActionButton("Receive Text", BG_VARIANT, COLOR_TEXT);
         recvTextBtn.addActionListener(e -> {
-            pendingCommands.offer("PUSH_TEXT_TO_PC");
+            offerCommand("PUSH_TEXT_TO_PC");
             log("📥 Requested text from phone clipboard...");
         });
 
@@ -410,7 +415,6 @@ public class PC_Controller {
         clipGrid.add(recvTextBtn);
 
         clipCard.add(clipCardTitle);
-        clipCard.add(clipCardSub);
         clipCard.add(clipGrid);
 
         // File Transfer Card
@@ -428,13 +432,8 @@ public class PC_Controller {
         JLabel fileCardTitle = new JLabel("File Transfer");
         fileCardTitle.setFont(new Font("Segoe UI", Font.BOLD, 14));
         fileCardTitle.setForeground(COLOR_TEXT);
+        fileCardTitle.setBorder(new EmptyBorder(0, 0, 12, 0));
         fileCardTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        JLabel fileCardSub = new JLabel("Send any file or image to your phone, or open your saved folder.");
-        fileCardSub.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        fileCardSub.setForeground(COLOR_SECOND);
-        fileCardSub.setBorder(new EmptyBorder(4, 0, 14, 0));
-        fileCardSub.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JPanel fileBtns = new JPanel(new GridLayout(1, 2, 10, 0));
         fileBtns.setBackground(BG_SURFACE);
@@ -469,7 +468,6 @@ public class PC_Controller {
         transferProgressBar.setVisible(false);
 
         fileCard.add(fileCardTitle);
-        fileCard.add(fileCardSub);
         fileCard.add(fileBtns);
         fileCard.add(transferStatusLabel);
         fileCard.add(transferProgressBar);
@@ -507,13 +505,8 @@ public class PC_Controller {
         JLabel mobileAppTitle = new JLabel("Mobile Application", SwingConstants.CENTER);
         mobileAppTitle.setFont(new Font("Segoe UI", Font.BOLD, 16));
         mobileAppTitle.setForeground(COLOR_TEXT);
+        mobileAppTitle.setBorder(new EmptyBorder(0, 0, 16, 0));
         mobileAppTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
-
-        JLabel mobileAppDesc = new JLabel("Scan the QR code to download the Android app.");
-        mobileAppDesc.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        mobileAppDesc.setForeground(COLOR_SECOND);
-        mobileAppDesc.setBorder(new EmptyBorder(8, 0, 18, 0));
-        mobileAppDesc.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel appQrLabel = new JLabel("Loading QR...");
         appQrLabel.setPreferredSize(new Dimension(150, 150));
@@ -560,7 +553,6 @@ public class PC_Controller {
         });
 
         mobileAppPanel.add(mobileAppTitle);
-        mobileAppPanel.add(mobileAppDesc);
         mobileAppPanel.add(appQrLabel);
         mobileAppPanel.add(Box.createVerticalStrut(16));
         mobileAppPanel.add(urlField);
@@ -584,13 +576,8 @@ public class PC_Controller {
         JLabel folderTitle = new JLabel("Received Files Folder");
         folderTitle.setFont(new Font("Segoe UI", Font.BOLD, 14));
         folderTitle.setForeground(COLOR_TEXT);
+        folderTitle.setBorder(new EmptyBorder(0, 0, 10, 0));
         folderTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        JLabel folderDesc = new JLabel("Folder where files received from the phone are saved.");
-        folderDesc.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        folderDesc.setForeground(COLOR_SECOND);
-        folderDesc.setBorder(new EmptyBorder(4, 0, 10, 0));
-        folderDesc.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JTextField folderPathField = new JTextField(ConfigManager.getReceivedFolderPath());
         folderPathField.setEditable(false);
@@ -634,7 +621,6 @@ public class PC_Controller {
         folderBtns.add(resetFolderBtn);
 
         folderPanel.add(folderTitle);
-        folderPanel.add(folderDesc);
         folderPanel.add(folderPathField);
         folderPanel.add(Box.createVerticalStrut(10));
         folderPanel.add(folderBtns);
@@ -851,7 +837,7 @@ public class PC_Controller {
             int res = JOptionPane.showConfirmDialog(frame, scroll, "Send Text to Phone Clipboard", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
             if (res == JOptionPane.OK_OPTION && !textArea.getText().isEmpty()) {
                 cb.setContents(new java.awt.datatransfer.StringSelection(textArea.getText()), null);
-                pendingCommands.offer("PULL_TEXT_FROM_PC");
+                offerCommand("PULL_TEXT_FROM_PC");
                 log("📤 Queued text push to phone (" + textArea.getText().length() + " chars)");
             }
         } catch (Exception ex) {
@@ -867,7 +853,7 @@ public class PC_Controller {
             if (file != null && file.exists() && file.isFile()) {
                 pendingOutgoingFile = file;
                 pendingOutgoingFileId = String.valueOf(System.currentTimeMillis());
-                pendingCommands.offer("PULL_FILE_FROM_PC");
+                offerCommand("PULL_FILE_FROM_PC");
                 updateTransferProgress("Waiting for phone to download " + file.getName() + "...", 0);
                 log("📤 File queued for phone: " + file.getName() + " (" + Math.max(1, file.length() / 1024) + " KB)");
             }
@@ -1021,6 +1007,10 @@ public class PC_Controller {
     // ============================================================
     static void stopServer() {
         log("Stopping server...");
+        serverStopping = true;
+        synchronized (pollMonitor) {
+            pollMonitor.notifyAll();
+        }
         SwingUtilities.invokeLater(() -> {
             statusLabel.setText("Stopped");
             statusLabel.setForeground(COLOR_ERROR);
@@ -2253,22 +2243,49 @@ public class PC_Controller {
 
             // ✅ CachedThreadPool لدعم stream و commands في نفس الوقت
             server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
-                    server.createContext("/poll", exchange -> {
-            if ("GET".equals(exchange.getRequestMethod())) {
-                String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
-                if (clientIP.equals(connectedClientIP)) {
-                    lastActivityTime = System.currentTimeMillis();
-                }
-                String cmd = pendingCommands.poll();
-                if (cmd == null) {
-                    sendResponse(exchange, 200, "NONE");
+            server.createContext("/poll", exchange -> {
+                addCorsHeaders(exchange);
+                exchange.getResponseHeaders().set("Cache-Control", "no-store, no-cache");
+                if ("GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+                    String clientIP = exchange.getRemoteAddress().getAddress().getHostAddress();
+                    if (clientIP.equals(connectedClientIP)) {
+                        lastActivityTime = System.currentTimeMillis();
+                    }
+
+                    long waitMs = 0;
+                    String query = exchange.getRequestURI().getQuery();
+                    if (query != null && query.contains("wait=")) {
+                        try {
+                            String w = query.split("wait=")[1].split("&")[0];
+                            waitMs = Math.max(0, Math.min(20000, Long.parseLong(w)));
+                        } catch (Exception ignored) {
+                        }
+                    }
+
+                    String cmd = pendingCommands.poll();
+                    if (cmd == null && waitMs > 0) {
+                        long deadline = System.currentTimeMillis() + waitMs;
+                        synchronized (pollMonitor) {
+                            while (!serverStopping && (cmd = pendingCommands.poll()) == null) {
+                                long remaining = deadline - System.currentTimeMillis();
+                                if (remaining <= 0) break;
+                                try {
+                                    pollMonitor.wait(remaining);
+                                } catch (InterruptedException ignored) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (clientIP.equals(connectedClientIP)) {
+                        lastActivityTime = System.currentTimeMillis();
+                    }
+                    sendResponse(exchange, 200, cmd == null ? "NONE" : cmd);
                 } else {
-                    sendResponse(exchange, 200, cmd);
+                    sendResponse(exchange, 405, "Method Not Allowed");
                 }
-            } else {
-                sendResponse(exchange, 405, "Method Not Allowed");
-            }
-        });
+            });
         server.start();
 
             refreshNetworkInfo();
