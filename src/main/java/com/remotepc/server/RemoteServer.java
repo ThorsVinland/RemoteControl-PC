@@ -856,7 +856,11 @@ public class RemoteServer {
                 sendResponse(exchange, 400, "Missing image data");
                 return;
             }
-            byte[] imageBytes = Base64.getDecoder().decode(base64Image.trim());
+            String cleaned = base64Image.trim();
+            if (cleaned.startsWith("data:") && cleaned.contains(",")) {
+                cleaned = cleaned.substring(cleaned.indexOf(',') + 1);
+            }
+            byte[] imageBytes = Base64.getMimeDecoder().decode(cleaned);
             BufferedImage original = ImageIO.read(new ByteArrayInputStream(imageBytes));
             if (original == null) {
                 sendResponse(exchange, 400, "Invalid image data format");
@@ -864,12 +868,33 @@ public class RemoteServer {
             }
             BufferedImage rgbImage = new BufferedImage(original.getWidth(), original.getHeight(), BufferedImage.TYPE_INT_RGB);
             Graphics2D g2d = rgbImage.createGraphics();
+            g2d.setColor(Color.WHITE);
+            g2d.fillRect(0, 0, rgbImage.getWidth(), rgbImage.getHeight());
             g2d.drawImage(original, 0, 0, null);
             g2d.dispose();
 
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new TransferableImage(rgbImage), null);
+            TransferableImage transferable = new TransferableImage(rgbImage);
+            IllegalStateException lastClipboardErr = null;
+            for (int attempt = 0; attempt < 4; attempt++) {
+                try {
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(transferable, null);
+                    lastClipboardErr = null;
+                    break;
+                } catch (IllegalStateException ex) {
+                    lastClipboardErr = ex;
+                    try {
+                        Thread.sleep(45);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            if (lastClipboardErr != null) {
+                throw lastClipboardErr;
+            }
             sendResponse(exchange, 200, "Clipboard image updated");
-            log("Clipboard image received (" + imageBytes.length / 1024 + " KB)");
+            log("Clipboard image received -> copied to PC clipboard (" + imageBytes.length / 1024 + " KB)");
         } catch (Exception e) {
             sendResponse(exchange, 500, "Clipboard set-image error: " + e.getMessage());
         }
