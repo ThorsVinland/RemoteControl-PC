@@ -28,6 +28,7 @@ public class PC_Controller {
     private static final java.util.Queue<String> pendingCommands = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static final Object pollMonitor = new Object();
     private static volatile boolean serverStopping = false;
+    private static volatile long activePollEpoch = 0;
 
     static void offerCommand(String cmd) {
         if (cmd == null) return;
@@ -2262,11 +2263,24 @@ public class PC_Controller {
                         }
                     }
 
+                    long myEpoch;
+                    synchronized (pollMonitor) {
+                        if (waitMs > 0) {
+                            activePollEpoch++;
+                            myEpoch = activePollEpoch;
+                            pollMonitor.notifyAll();
+                        } else {
+                            myEpoch = activePollEpoch;
+                        }
+                    }
+
                     String cmd = pendingCommands.poll();
                     if (cmd == null && waitMs > 0) {
                         long deadline = System.currentTimeMillis() + waitMs;
                         synchronized (pollMonitor) {
-                            while (!serverStopping && (cmd = pendingCommands.poll()) == null) {
+                            while (!serverStopping && myEpoch == activePollEpoch) {
+                                cmd = pendingCommands.poll();
+                                if (cmd != null) break;
                                 long remaining = deadline - System.currentTimeMillis();
                                 if (remaining <= 0) break;
                                 try {
@@ -2281,7 +2295,14 @@ public class PC_Controller {
                     if (clientIP.equals(connectedClientIP)) {
                         lastActivityTime = System.currentTimeMillis();
                     }
-                    sendResponse(exchange, 200, cmd == null ? "NONE" : cmd);
+                    try {
+                        sendResponse(exchange, 200, cmd == null ? "NONE" : cmd);
+                    } catch (IOException sendErr) {
+                        if (cmd != null) {
+                            offerCommand(cmd);
+                        }
+                        throw sendErr;
+                    }
                 } else {
                     sendResponse(exchange, 405, "Method Not Allowed");
                 }
