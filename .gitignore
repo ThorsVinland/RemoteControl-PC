@@ -1,5 +1,10 @@
-build/
-dist/
-ExeFile/
-
-*.exe
+target/
+*.class
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+paired_devices.txt
+pc_config.properties
